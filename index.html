@@ -904,6 +904,16 @@ function defaultPos(n, total){
   const r1 = v => Math.round(v * 10) / 10;
   return { x: r1(100 - (4 + (c + 0.5) * 92 / cols)), y: r1(3 + (r + 0.5) * 94 / rows) };
 }
+// مكان فاضي لخيمة جديدة: أول نقطة على شبكة ما فيها خيمة قريبة (بدل ما تنكدس فوق بعض)
+function freeSpot(tents, map){
+  const W = map ? map.offsetWidth : 360, H = map ? map.offsetHeight : 400, pt = map && map.querySelector('.pt[data-n]');
+  const tw = pt ? pt.offsetWidth : 50, th = pt ? pt.offsetHeight : 60;
+  const sx = (tw + 10) / W * 100, sy = (th + 10) / H * 100, ps = Object.values(tents || {});
+  for (let y = sy / 2 + 1; y < 100 - sy / 2 + 1; y += sy)
+    for (let x = 100 - sx / 2 - 1; x > sx / 2 - 1; x -= sx)
+      if (!ps.some(p => Math.abs(p.x - x) < sx * .8 && Math.abs(p.y - y) < sy * .8)) return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+  return { x: 50, y: 50 };
+}
 function layoutOf(cafe){
   if (editing && draft) return draft;
   const L = (cafe.layout && typeof cafe.layout === 'object') ? cafe.layout : {};
@@ -911,6 +921,7 @@ function layoutOf(cafe){
   // لو بعض الخيام ما لها مكان محفوظ (انضافت من الإعدادات)، رتّب الكل ترتيب تلقائي عشان ما تتداخل
   const total = tentsOf(cafe);
   for (let n = 1; n <= total; n++) if (!tents[n]){ tents = {}; break; }
+  { const seen = {}; for (let n = 1; n <= total; n++){ const p = tents[n]; if (!p) continue; const k = p.x + ',' + p.y; if (seen[k]){ tents = {}; break; } seen[k] = 1; } }   // خيام فوق بعض = نرتب تلقائي
   return { tents, marks: Array.isArray(L.marks) ? L.marks : [], areas: Array.isArray(L.areas) ? L.areas : [], ratio: Number(L.ratio) > 0 ? Number(L.ratio) : 0, tsize: Number(L.tsize) > 0 ? Number(L.tsize) : 1, wratio: Number(L.wratio) >= 1 ? Number(L.wratio) : 1, groups: Array.isArray(L.groups) ? L.groups.filter(g => Array.isArray(g)).map(g => g.map(Number).filter(n => n >= 1 && n <= total)).filter(g => g.length > 1) : [] };
 }
 
@@ -1361,7 +1372,7 @@ function renderEditbar(){
   showCount();
   $('#addTent').onclick = () => {
     if (draft.count >= 200) return;
-    draft.count++; draft.tents[draft.count] = { x: 50, y: 6 }; showCount(); render();
+    draft.count++; draft.tents[draft.count] = freeSpot(draft.tents, $('#map')); showCount(); render();
     $('#eerr').textContent = 'الخيمة ' + draft.count + ' طلعت فوق بالنص، اسحبها لمكانها.';
   };
   $('#delTent').onclick = () => {
