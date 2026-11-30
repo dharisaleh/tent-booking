@@ -144,6 +144,8 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .cafeRow small.seen{display:block;font-size:12px;color:var(--mut);margin-top:2px}
 .ctab{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.ctab th,.ctab td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}.ctab th{font-size:11px;color:var(--mut)}
 .ctab td:first-child,.ctab th:first-child{text-align:right}.ctab td.hi{color:var(--over);font-weight:800}.ctab tr.tot td{font-weight:800;border-top:2px solid var(--line)}
+.ctab tr.sel td{background:var(--bkbg)}.udet{margin-top:10px;border-top:2px solid var(--line);padding-top:8px}.udh{font-weight:800}
+.crow.bk{border-color:var(--bk);background:var(--bkbg)}
 .cday{margin-top:10px}.cdh{font-weight:800;margin-bottom:4px}.cdh small{color:var(--mut);font-weight:600}
 .crow{border-right:3px solid var(--over);background:var(--overbg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}.crow.rf{border-color:#d69a00;background:#fff6d6}.crow small{color:#555;line-height:1.6}
 .mvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin:8px 0}
@@ -1629,7 +1631,7 @@ async function openLog(){
 
 
 /* ---------- لوحة التحكم (للمالك) ---------- */
-let dashRange = 'today', dashCafe = 'all';
+let dashRange = 'today', dashCafe = 'all', dashUser = '', dashUq = '';
 const DR = { today: 'اليوم', yday: 'أمس', d7: 'آخر 7 أيام', month: 'هالشهر', last: 'الشهر اللي طاف' };
 function rangeDates(k){
   const t = dstr(new Date()), d = new Date();
@@ -1680,6 +1682,10 @@ function drawDash(data){
   $('#dashBack').onclick = closeDash;
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { dashRange = b.dataset.r; drawDash(null); loadDash(); });
   el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { dashCafe = b.dataset.c; if (data && !data.error) drawDash(data); });
+  const keepPos = () => { const r = $('#staffRep'); return r ? r.getBoundingClientRect().top : null; }, back = top0 => { const r = $('#staffRep'); if (r && top0 != null) window.scrollBy(0, r.getBoundingClientRect().top - top0); };
+  el.querySelectorAll('[data-su]').forEach(b => b.onclick = () => { const t0 = keepPos(); dashUser = dashUser === b.dataset.su ? '' : b.dataset.su; dashUf = 'all'; drawDash(data); back(t0); });
+  el.querySelectorAll('[data-uf]').forEach(b => b.onclick = () => { const t0 = keepPos(); dashUf = b.dataset.uf; drawDash(data); back(t0); });
+  const uq = $('#uq'); if (uq) uq.oninput = () => { const t0 = keepPos(), pos = uq.selectionStart; dashUq = uq.value; drawDash(data); back(t0); const u2 = $('#uq'); if (u2){ u2.focus(); try { u2.setSelectionRange(pos, pos); } catch(_){} } };
 }
 
 function dashBody({ from, to, B, logs, dels }){
@@ -1755,9 +1761,46 @@ function dashBody({ from, to, B, logs, dels }){
       + (flags.length > 30 ? `<div class="sub">و ${flags.length - 30} غيرها بالسجل.</div>` : '')
     : '<div class="sub">✅ ما في حذف ولا إلغاء دفع ولا تخفيض أسعار بهالفترة.</div>'}</div>`;
 
-  return kpis + cancelReport(dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
+  return kpis + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
 }
 
+// 👤 تقرير الموظفين: لكل مستخدم كم حجز سجّل وكم ألغى وكم رجّع فلوس بالفترة المختارة، وتقدر تبحث عن موظف وتشوف تفاصيله
+function staffReport(list, dels, from, to, ids, cafeOf){
+  const kd = t => dstr(new Date(new Date(t).getTime() + (new Date().getTimezoneOffset() + 180) * 60000));
+  const D = dels.filter(r => ids.has(r.cafe_id) && (r.action === 'delete' || r.action === 'unpaid') && kd(r.at) >= from && kd(r.at) <= to);
+  const S = {}, row = id => S[id] = S[id] || { id, n: 0, v: 0, c: 0, cv: 0, r: 0, rv: 0 };
+  list.forEach(b => { const u = row(b.by || ''); u.n++; u.v += b.price; });
+  D.forEach(r => { const x = r.before || {}, u = row(r.actor || '');
+    if (r.action === 'delete'){ u.c++; u.cv += Number(x.price) || 0; } else { u.r++; u.rv += Number(x.paid_amount) || Number(x.price) || 0; } });
+  const nm = id => id ? pname(id) : '🤖 تلقائي / الموقع';
+  const r3 = v => money(Math.round(v * 1000) / 1000);
+  let rows = Object.values(S).sort((a, b) => b.n - a.n || b.c - a.c);
+  const qy = dashUq.trim();
+  if (qy) rows = rows.filter(u => nm(u.id).includes(qy) || ((people[u.id] || {}).username || '').includes(qy.toLowerCase()));
+  const tab = rows.length ? `<table class="ctab"><tr><th>المستخدم</th><th>📝 حجوزات</th><th>💰 قيمتها</th><th>🗑️ إلغاء</th><th>↩️ إرجاع</th><th></th></tr>`
+    + rows.map(u => `<tr class="${dashUser === u.id ? 'sel' : ''}"><td><b>${esc(nm(u.id))}</b></td><td>${u.n || '—'}</td><td>${u.v ? r3(u.v) : '—'}</td><td class="${u.c >= 5 ? 'hi' : ''}">${u.c ? u.c + '<br><small>' + r3(u.cv) + '</small>' : '—'}</td><td class="${u.r >= 5 ? 'hi' : ''}">${u.r ? u.r + '<br><small>' + r3(u.rv) + '</small>' : '—'}</td><td><button class="mini" data-su="${esc(u.id)}">${dashUser === u.id ? 'إخفاء' : 'التفاصيل'}</button></td></tr>`).join('') + '</table>'
+    : `<div class="sub">${qy ? 'ما لقيت مستخدم بهالاسم بهالفترة.' : 'ما في حجوزات بهالفترة.'}</div>`;
+  // تفاصيل الموظف المختار: حجوزاته + إلغاءاته + إرجاعاته
+  let det = '';
+  if (dashUser !== '' && S[dashUser] && rows.some(u => u.id === dashUser)){
+    const id = dashUser, ev = [];
+    list.filter(b => (b.by || '') === id).forEach(b => { const c = cafeOf(b.cafeId); ev.push({ t: b.at || 0, k: 'b', html: `<b>📝 حجز</b> · ${esc(c ? c.name : '')} · خيمة ${b.tent} · ${esc(b.name)}<br><small>${b.date === dstr(new Date()) ? 'اليوم' : esc(b.date)} ${hl(bStart(b, c))}–${hl(bEnd(b, c))} · ${money(b.price)} · ${b.paid ? '✅ مدفوع ' + (PM[b.payMethod] || '') : '⏳ ما انحسب'}</small>` }); });
+    D.filter(r => (r.actor || '') === id).forEach(r => { const x = r.before || {}, c = cafeOf(r.cafe_id), isR = r.action === 'unpaid';
+      const st = x.start_m != null ? x.start_m / 60 : x.start_h, en = x.end_m != null ? x.end_m / 60 : x.end_h;
+      ev.push({ t: new Date(r.at).getTime(), k: isR ? 'r' : 'c', html: `<b>${isR ? '↩️ إرجاع فلوس' : '🗑️ إلغاء'}</b> · ${esc(c ? c.name : '')} · خيمة ${r.tent} · ${esc(x.name || '')}<br><small>${esc(r.date)} ${st != null ? hl(st) + '–' + hl(en) : ''} · ${money(Number(x.price) || 0)}${isR ? ' · رجع ' + money(Number(x.paid_amount) || 0) : x.paid ? ' · ⚠️ كان مدفوع' : ''}${x.created_by && x.created_by !== r.actor ? ' · سجّله ' + esc(pname(x.created_by)) : ''}</small>` }); });
+    ev.sort((a, b) => b.t - a.t);
+    const fl = dashUf || 'all', evs = ev.filter(e => fl === 'all' || e.k === fl);
+    det = `<div class="udet"><div class="udh">👤 ${esc(nm(id))}
+      <span class="chips" style="margin:6px 0 0">${[['all', 'الكل'], ['b', '📝 الحجوزات'], ['c', '🗑️ الإلغاءات'], ['r', '↩️ الإرجاع']].map(([k, t]) => `<button class="chip ${fl === k ? 'on' : ''}" data-uf="${k}">${t}</button>`).join('')}</span></div>
+      ${evs.length ? evs.map(e => { const tm = e.t ? new Date(e.t).toLocaleString('ar-KW-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+        return `<div class="crow ${e.k === 'b' ? 'bk' : e.k === 'r' ? 'rf' : ''}"><div class="crt">${e.html}</div><small style="color:var(--mut)">🕒 ${tm}</small></div>`; }).join('') : '<div class="sub">ما في شي بهالفترة.</div>'}</div>`;
+  }
+  return `<div class="card" id="staffRep"><h3>👤 تقرير الموظفين</h3>
+    <div class="sub">كل مستخدم: كم حجز سجّل وكم ألغى وكم رجّع فلوس (${esc(DR[dashRange] || '')}). غيّر الفترة من فوق.</div>
+    <input class="f" id="uq" placeholder="🔎 ابحث باسم الموظف…" value="${esc(dashUq)}" style="margin:6px 0">
+    ${tab}${det}</div>`;
+}
+let dashUf = 'all';
 // 🗑️ تقرير الإلغاءات: لكل مستخدم كم ألغى اليوم وهالشهر، وتفصيل كل إلغاء بالفترة المختارة
 function cancelReport(dels, from, to, ids, cafeOf){
   const kd = t => dstr(new Date(new Date(t).getTime() + (new Date().getTimezoneOffset() + 180) * 60000));   // يوم الكويت
