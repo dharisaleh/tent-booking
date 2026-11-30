@@ -142,6 +142,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .cafeRow small.devs{display:block;font-size:12px;color:var(--mut);margin-top:3px}.cafeRow small.devs b{display:block;color:var(--ink)}.cafeRow small.devs span{display:block}
 .cafeRow small.devs.many b{color:var(--over)}
 .cafeRow small.seen{display:block;font-size:12px;color:var(--mut);margin-top:2px}
+.ctab{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.ctab th,.ctab td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}.ctab th{font-size:11px;color:var(--mut)}
+.ctab td:first-child,.ctab th:first-child{text-align:right}.ctab td.hi{color:var(--over);font-weight:800}.ctab tr.tot td{font-weight:800;border-top:2px solid var(--line)}
+.cday{margin-top:10px}.cdh{font-weight:800;margin-bottom:4px}.cdh small{color:var(--mut);font-weight:600}
+.crow{border-right:3px solid var(--over);background:var(--overbg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}.crow.rf{border-color:#d69a00;background:#fff6d6}.crow small{color:#555;line-height:1.6}
 .mvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin:8px 0}
 .mvgrid button{border:2px solid #bfe6cd;background:var(--freebg2);border-radius:10px;padding:10px 0;font:inherit;font-weight:800;font-size:16px;cursor:pointer}
 .mvgrid button.b{opacity:.35;cursor:not-allowed}.mvgrid button.on{background:var(--bk);color:#fff;border-color:var(--bk)}
@@ -1653,8 +1657,13 @@ async function loadDash(){
     const rows = await fetchAll(() => sb.from('bookings').select('*').gte('date', from).lte('date', to).order('date'));
     let logs = [];
     try { logs = await fetchAll(() => sb.from('booking_log').select('action, actor, cafe_id, date, tent, before, after, at').gte('date', from).lte('date', to).in('action', ['delete', 'unpaid', 'update', 'paid']).order('id')); } catch(_){}
+    // الإلغاءات وإرجاع الفلوس حسب وقت ما صارت (من أول الشهر عشان ملخص الشهر)
+    let dels = [];
+    const mStart = dstr(new Date()).slice(0, 8) + '01', a0 = from < mStart ? from : mStart, b0 = to > dstr(new Date()) ? to : dstr(new Date());
+    try { dels = await fetchAll(() => sb.from('booking_log').select('action, actor, cafe_id, date, tent, before, after, at')
+      .in('action', ['delete', 'unpaid']).gte('at', a0 + 'T00:00:00+03:00').lte('at', b0 + 'T23:59:59+03:00').order('at', { ascending: false })); } catch(_){}
     if (seq !== dashSeq) return;
-    drawDash({ from, to, B: rows.map(normB), logs });
+    drawDash({ from, to, B: rows.map(normB), logs, dels });
   } catch(_){ if (seq === dashSeq) drawDash({ error: true }); }
 }
 
@@ -1673,7 +1682,7 @@ function drawDash(data){
   el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { dashCafe = b.dataset.c; if (data && !data.error) drawDash(data); });
 }
 
-function dashBody({ from, to, B, logs }){
+function dashBody({ from, to, B, logs, dels }){
   const sel = dashCafe === 'all' ? cafes : cafes.filter(c => c.id === dashCafe);
   const ids = new Set(sel.map(c => c.id)), cafeOf = id => cafes.find(c => c.id === id);
   const list = B.filter(b => ids.has(b.cafeId) && b.name);
@@ -1746,7 +1755,43 @@ function dashBody({ from, to, B, logs }){
       + (flags.length > 30 ? `<div class="sub">و ${flags.length - 30} غيرها بالسجل.</div>` : '')
     : '<div class="sub">✅ ما في حذف ولا إلغاء دفع ولا تخفيض أسعار بهالفترة.</div>'}</div>`;
 
-  return kpis + flagT + daily + cafesT + empT + hours + tents;
+  return kpis + cancelReport(dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
+}
+
+// 🗑️ تقرير الإلغاءات: لكل مستخدم كم ألغى اليوم وهالشهر، وتفصيل كل إلغاء بالفترة المختارة
+function cancelReport(dels, from, to, ids, cafeOf){
+  const kd = t => dstr(new Date(new Date(t).getTime() + (new Date().getTimezoneOffset() + 180) * 60000));   // يوم الكويت
+  const today = dstr(new Date()), mStart = today.slice(0, 8) + '01';
+  const R = dels.filter(r => ids.has(r.cafe_id) && (r.action === 'delete' || r.action === 'unpaid')).map(r => { const x = r.before || r.after || {}, c = cafeOf(r.cafe_id);
+    const st = x.start_m != null ? x.start_m / 60 : x.start_h, en = x.end_m != null ? x.end_m / 60 : x.end_h;
+    return { r, x, c, day: kd(r.at), who: r.actor ? pname(r.actor) : '🤖 تلقائي (ما دفع)', st, en, amt: Number(x.price) || 0, paidAmt: Number(x.paid_amount) || 0 }; });
+  const cx = R.filter(z => z.r.action === 'delete'), rf = R.filter(z => z.r.action === 'unpaid');
+  // الملخص لكل مستخدم
+  const U = {};
+  const add = (z, k) => { const u = U[z.who] = U[z.who] || { who: z.who, dT: 0, dM: 0, aM: 0, rT: 0, rM: 0, rA: 0 };
+    if (k === 'd'){ if (z.day === today) u.dT++; if (z.day >= mStart) { u.dM++; u.aM += z.amt; } }
+    else { if (z.day === today) u.rT++; if (z.day >= mStart) { u.rM++; u.rA += z.paidAmt || z.amt; } } };
+  cx.forEach(z => add(z, 'd')); rf.forEach(z => add(z, 'r'));
+  const users = Object.values(U).filter(u => u.dM || u.rM || u.dT || u.rT).sort((a, b) => b.dM - a.dM || b.rM - a.rM);
+  const sum = users.length ? `<table class="ctab"><tr><th>المستخدم</th><th>🗑️ إلغاء<br>اليوم</th><th>🗑️ إلغاء<br>هالشهر</th><th>قيمة الملغي<br>هالشهر</th><th>↩️ إرجاع<br>هالشهر</th></tr>`
+      + users.map(u => `<tr><td><b>${esc(u.who)}</b></td><td>${u.dT || '—'}</td><td class="${u.dM >= 5 ? 'hi' : ''}">${u.dM || '—'}</td><td>${u.aM ? money(Math.round(u.aM * 1000) / 1000) : '—'}</td><td>${u.rM ? u.rM + ' · ' + money(Math.round(u.rA * 1000) / 1000) : '—'}</td></tr>`).join('')
+      + `<tr class="tot"><td>المجموع</td><td>${users.reduce((s, u) => s + u.dT, 0)}</td><td>${users.reduce((s, u) => s + u.dM, 0)}</td><td>${money(Math.round(users.reduce((s, u) => s + u.aM, 0) * 1000) / 1000)}</td><td>${users.reduce((s, u) => s + u.rM, 0)}</td></tr></table>`
+    : '<div class="sub">✅ ما في ولا إلغاء هالشهر.</div>';
+  // التفصيل للفترة المختارة، مجمّع حسب اليوم
+  const inR = R.filter(z => z.day >= from && z.day <= to);
+  const byDay = {}; inR.forEach(z => (byDay[z.day] = byDay[z.day] || []).push(z));
+  const det = Object.keys(byDay).sort().reverse().map(d => {
+    const L = byDay[d], dl = new Date(d + 'T12:00:00').toLocaleDateString('ar-KW-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<div class="cday"><div class="cdh">📅 ${dl} <small>${L.filter(z => z.r.action === 'delete').length} إلغاء${L.some(z => z.r.action === 'unpaid') ? ' · ' + L.filter(z => z.r.action === 'unpaid').length + ' إرجاع' : ''}</small></div>`
+      + L.map(z => { const tm = new Date(z.r.at).toLocaleTimeString('ar-KW-u-nu-latn', { hour: 'numeric', minute: '2-digit' }), isR = z.r.action === 'unpaid';
+        return `<div class="crow ${isR ? 'rf' : ''}"><div class="crt"><b>${isR ? '↩️ إرجاع فلوس' : '🗑️ إلغاء'}</b> · ${esc(z.who)} · ${tm}</div>
+          <small>${esc(z.c ? z.c.name : '')} · خيمة ${z.r.tent} · الزبون: ${esc(z.x.name || '—')}${z.x.phone ? ' (' + esc(z.x.phone) + ')' : ''}<br>
+          الحجز: ${z.r.date === today ? 'اليوم' : esc(z.r.date)} ${z.st != null ? hl(z.st) + '–' + hl(z.en) : ''} · ${money(z.amt)}${isR ? ' · رجع ' + money(z.paidAmt || z.amt) : z.x.paid ? ' · ⚠️ كان مدفوع ' + money(z.paidAmt) : ' · ما كان مدفوع'}
+          ${z.x.created_by && z.x.created_by !== z.r.actor ? '<br>سجّله: ' + esc(pname(z.x.created_by)) : ''}</small></div>`; }).join('') + '</div>';
+  }).join('');
+  return `<div class="card"><h3>🗑️ تقرير الإلغاءات</h3>
+    <div class="sub">لكل مستخدم: كم حجز ألغى اليوم وهالشهر، وكم مرة رجّع فلوس.</div>${sum}
+    <h4 style="margin:14px 0 6px">التفاصيل (${esc(DR[dashRange] || '')})</h4>${det || '<div class="sub">ما في إلغاء بهالفترة.</div>'}</div>`;
 }
 
 
