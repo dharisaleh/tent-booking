@@ -415,9 +415,11 @@ const SB_KEY = 'sb_publishable_vPWhIUSBGg3nQLrwoW8B1Q_Q3MsS1Jj';
 const EMAIL_DOMAIN = 'staff.tent-booking.app';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 let db = true, me = null, meP = null, canAdmin = false, owner = false, board = false, readOnly = false, people = {};
-function canBook(c){ return !!c && !!meP && (owner || (meP.can_book && meP.cafe_id === c.id)); }
+// المقاهي اللي الموظف يحجز فيها: مقهاه الأساسي + المقاهي الإضافية
+const myBookCafe = c => !!meP && meP.can_book && (meP.cafe_id === c.id || (meP.book_cafes || []).includes(c.id));
+function canBook(c){ return !!c && !!meP && (owner || myBookCafe(c)); }
 // مميزات إضافية: move = تبديل الخيمة، cancel = إلغاء أي حجز، refund = إرجاع الفلوس
-function perm(k, c){ return owner || (!!c && !!meP && meP.role === 'staff' && meP.can_book && meP.cafe_id === c.id && !!meP['can_' + k]); }
+function perm(k, c){ return owner || (!!c && !!meP && meP.role === 'staff' && myBookCafe(c) && !!meP['can_' + k]); }
 async function q(p){ const { data, error } = await p; if (error) throw error; return data; }
 function normB(r){ return { id: r.id, cafeId: r.cafe_id, date: r.date, tent: r.tent, start: r.start_m != null ? r.start_m / 60 : r.start_h, end: r.end_m != null ? r.end_m / 60 : r.end_h, name: r.name,
   phone: r.phone || '', people: r.people, note: r.note || '', rate: Number(r.rate), price: Number(r.price), done: r.done,
@@ -1456,7 +1458,7 @@ function openUsers(){
   const list = Object.values(people).sort((a,b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || a.display_name.localeCompare(b.display_name, 'ar'))
     .map(p => {
       const c = cafes.find(x => x.id === p.cafe_id);
-      const tag = p.role === 'owner' ? '👑 المالك · كل المقاهي' : p.role === 'board' ? '📊 عضو مجلس إدارة · يشوف التحليلات بس' : (c ? esc(c.name) + ' · ' + (p.can_book ? '✅ يحجز' : '👁️ اطلاع فقط') : '👁️ اطلاع فقط') + (p.role === 'staff' && p.can_book ? (p.can_move ? ' · 🔀' : '') + (p.can_cancel ? ' · 🗑️' : '') + (p.can_refund ? ' · ↩️' : '') : '') + (p.role !== 'staff' ? '' : (p.see_all ? ' · 🌐 يشوف كل المقاهي' : ' · 🏪 يشوف مقهاه بس'));
+      const tag = p.role === 'owner' ? '👑 المالك · كل المقاهي' : p.role === 'board' ? '📊 عضو مجلس إدارة · يشوف التحليلات بس' : (c ? esc(c.name) + ' · ' + (p.can_book ? '✅ يحجز' + ((p.book_cafes || []).length ? ' + ' + (p.book_cafes || []).map(id => { const x = cafes.find(y => y.id === id); return x ? esc(x.name) : ''; }).filter(Boolean).join(' + ') : '') : '👁️ اطلاع فقط') : '👁️ اطلاع فقط') + (p.role === 'staff' && p.can_book ? (p.can_move ? ' · 🔀' : '') + (p.can_cancel ? ' · 🗑️' : '') + (p.can_refund ? ' · ↩️' : '') : '') + (p.role !== 'staff' ? '' : (p.see_all ? ' · 🌐 يشوف كل المقاهي' : ' · 🏪 يشوف مقهاه بس'));
       return `<div class="cafeRow"><div><b>${esc(p.display_name)}</b><small dir="ltr" style="text-align:right">${esc(p.username)}</small><small class="mn">${tag}</small><small class="seen">${seenTxt(p.last_seen)}</small><small class="devs" data-dev="${esc(p.id)}"></small></div>
         <button class="mini" data-ue="${esc(p.id)}">تعديل</button>${p.role === 'owner' ? '' : `<button class="mini" data-uk="${esc(p.id)}" title="يطلّعه من كل الجوالات">🚪 طلّعه</button><button class="mini d" data-ud="${esc(p.id)}">حذف</button>`}</div>`;
     }).join('');
@@ -1472,6 +1474,7 @@ function openUsers(){
       <div id="staffOnly">
         <label>المقهى</label><select class="f" name="cafe">${cafeOpts('')}</select>
         <label>الصلاحية</label><select class="f" name="perm"><option value="view">👁️ اطلاع فقط</option><option value="book">✅ يضيف حجوزات بمقهاه</option></select>
+        <div id="xcafes"><label>يحجز بعد في</label><div id="xcafeList"></div></div>
         <div id="xperm"><label>مميزات إضافية</label>
           <label class="ck"><input type="checkbox" name="can_move"> 🔀 تبديل الخيام (ينقل أي حجز لخيمة ثانية)</label>
           <label class="ck"><input type="checkbox" name="can_cancel"> 🗑️ إلغاء أي حجز بمقهاه</label>
@@ -1485,7 +1488,13 @@ function openUsers(){
   bindSeg();
   const form = $('#uf');
   form.role.onchange = () => { $('#staffOnly').hidden = form.role.value !== 'staff'; };
-  const xp = () => { $('#xperm').hidden = form.perm.value !== 'book'; }; form.perm.onchange = xp; xp();
+  // المقاهي الإضافية للحجز: كل المقاهي إلا المقهى الأساسي
+  let xSel = [];
+  const drawX = () => { const main = form.cafe.value, others = cafes.filter(c => c.id !== main);
+    $('#xcafeList').innerHTML = others.length ? others.map(c => `<label class="ck"><input type="checkbox" data-xc="${esc(c.id)}" ${xSel.includes(c.id) ? 'checked' : ''}> 🏪 ${esc(c.name)}</label>`).join('') : '<div class="sub">ما في مقاهي ثانية.</div>';
+    $('#xcafeList').querySelectorAll('[data-xc]').forEach(x => x.onchange = () => { xSel = xSel.filter(i => i !== x.dataset.xc); if (x.checked) xSel.push(x.dataset.xc); }); };
+  const xp = () => { const on = form.perm.value === 'book'; $('#xperm').hidden = !on; $('#xcafes').hidden = !on || !form.cafe.value; drawX(); };
+  form.perm.onchange = xp; form.cafe.addEventListener('change', () => { xSel = xSel.filter(i => i !== form.cafe.value); xp(); }); xp();
   $('#sheet').querySelectorAll('[data-ue]').forEach(b => b.onclick = () => {
     const p = people[b.dataset.ue]; if (!p) return;
     form.uid.value = p.id; form.dname.value = p.display_name; form.uname.value = p.username; form.uname.disabled = true;
@@ -1493,7 +1502,7 @@ function openUsers(){
     $('#roleBox').hidden = p.role === 'owner'; form.role.value = p.role === 'board' ? 'board' : 'staff';
     $('#staffOnly').hidden = p.role !== 'staff';
     form.cafe.value = p.cafe_id || ''; form.perm.value = p.can_book ? 'book' : 'view'; form.scope.value = p.see_all ? 'all' : 'own';
-    form.can_move.checked = !!p.can_move; form.can_cancel.checked = !!p.can_cancel; form.can_refund.checked = !!p.can_refund; xp();
+    form.can_move.checked = !!p.can_move; form.can_cancel.checked = !!p.can_cancel; form.can_refund.checked = !!p.can_refund; xSel = (p.book_cafes || []).slice(); xp();
     $('#uft').textContent = '✏️ تعديل: ' + p.display_name; form.dname.focus();
   });
   $('#sheet').querySelectorAll('[data-uk]').forEach(b => b.onclick = async () => {
@@ -1515,7 +1524,7 @@ function openUsers(){
     const id = form.uid.value, role = form.role.value, isB = role === 'board';
     const cafe_id = isB ? null : (form.cafe.value || null), can_book = !isB && form.perm.value === 'book', see_all = isB || form.scope.value === 'all';
     const isOwnerEdit = id && people[id] && people[id].role === 'owner';
-    const ex = { can_move: can_book && form.can_move.checked, can_cancel: can_book && form.can_cancel.checked, can_refund: can_book && form.can_refund.checked };
+    const ex = { book_cafes: can_book ? xSel.filter(i => i !== cafe_id) : [], can_move: can_book && form.can_move.checked, can_cancel: can_book && form.can_cancel.checked, can_refund: can_book && form.can_refund.checked };
     try {
       if (!isOwnerEdit && !isB && (can_book || !see_all) && !cafe_id) throw new Error('need_cafe');
       if (id) await callAdmin(isOwnerEdit ? { action: 'update', id, display_name: form.dname.value, password: form.pw.value }
@@ -2063,7 +2072,7 @@ function openDeepLink(u){
 /* ---------- البيانات ---------- */
 async function loadCafes(){ cafes = (await q(sb.from('cafes').select('*').order('sort'))).map(normC); cafesLoaded = true; render(); }
 async function loadPeople(){
-  const rows = await q(sb.from('profiles').select('id, username, display_name, role, cafe_id, can_book, see_all, can_move, can_cancel, can_refund, last_seen, kicked_at'));
+  const rows = await q(sb.from('profiles').select('id, username, display_name, role, cafe_id, can_book, see_all, can_move, can_cancel, can_refund, last_seen, kicked_at, book_cafes'));
   people = {}; rows.forEach(r => people[r.id] = r);
   const prevKick = meP && meP.kicked_at; meP = people[me] || null; if (meP && (!prevKick || meP.kicked_at !== prevKick)) touchSeen(); owner = !!meP && meP.role === 'owner'; board = !!meP && meP.role === 'board'; canAdmin = owner;
   render();

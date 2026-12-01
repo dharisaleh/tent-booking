@@ -71,12 +71,12 @@ Deno.serve(async (req) => {
   const cafeOf = (id: string) => (cafes || []).find((c: any) => c.id === id) as any;
   const cafeName = (id: string) => cafeOf(id)?.name || "";
   const soonOf = (id: string) => { const v = Number(cafeOf(id)?.soon_min); return v >= 1 ? v : DEFAULT_SOON; };
-  const { data: profs } = await admin.from("profiles").select("id, role, cafe_id");
+  const { data: profs } = await admin.from("profiles").select("id, role, cafe_id, can_book, book_cafes");
   const owners = (profs || []).filter((p: any) => p.role === "owner").map((p: any) => p.id);
   const { data: subUsers } = await admin.from("push_subs").select("user_id");
   const subscribed = new Set((subUsers || []).map((s: any) => s.user_id));
   const staffOf = (cid: string) => {
-    const st = (profs || []).filter((p: any) => p.role === "staff" && p.cafe_id === cid).map((p: any) => p.id);
+    const st = (profs || []).filter((p: any) => p.role === "staff" && (p.cafe_id === cid || (p.can_book && (p.book_cafes || []).includes(cid)))).map((p: any) => p.id);
     return st.some((id: string) => subscribed.has(id)) ? st : owners;
   };
 

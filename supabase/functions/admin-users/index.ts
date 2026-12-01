@@ -82,6 +82,13 @@ Deno.serve(async (req) => {
   };
 
   // مميزات إضافية للموظف اللي يحجز: تبديل الخيمة، إلغاء أي حجز، إرجاع الفلوس
+  // مقاهي إضافية للحجز (غير المقهى الأساسي)
+  const cafeList = async (v: unknown, main: string | null) => {
+    const ids = Array.isArray(v) ? [...new Set(v.map(String))].filter(x => x && x !== main) : [];
+    if (!ids.length) return [];
+    const { data } = await admin.from("cafes").select("id").in("id", ids);
+    return (data || []).map((r: any) => r.id);
+  };
   const extras = (ok: boolean) => ({ can_move: ok && !!body.can_move, can_cancel: ok && !!body.can_cancel, can_refund: ok && !!body.can_refund });
 
   if (action === "create") {
@@ -97,7 +104,8 @@ Deno.serve(async (req) => {
     if (error || !data.user) return json({ error: "create_failed", detail: error?.message }, 400);
     const { error: pe } = await admin.from("profiles").insert({ id: data.user.id, username, display_name, role, cafe_id,
       can_book: role === "staff" && !!body.can_book && !!cafe_id, see_all: role === "board" || !!body.see_all || !cafe_id,
-      ...extras(role === "staff" && !!body.can_book && !!cafe_id) });
+      ...extras(role === "staff" && !!body.can_book && !!cafe_id),
+      book_cafes: role === "staff" && !!body.can_book && !!cafe_id ? await cafeList(body.book_cafes, cafe_id) : [] });
     if (pe) { await admin.auth.admin.deleteUser(data.user.id); return json({ error: "profile_failed", detail: pe.message }, 400); }
     return json({ ok: true, id: data.user.id });
   }
@@ -115,8 +123,13 @@ Deno.serve(async (req) => {
       if (patch.cafe_id === null){ patch.can_book = false; patch.see_all = true; }
       if (body.role === "board" || body.role === "staff") patch.role = body.role;
       for (const k of ["can_move", "can_cancel", "can_refund"]) if (body[k] !== undefined) patch[k] = !!body[k];
+      if (body.book_cafes !== undefined){
+        const main = patch.cafe_id !== undefined ? patch.cafe_id as string | null : (await admin.from("profiles").select("cafe_id").eq("id", id).maybeSingle()).data?.cafe_id ?? null;
+        patch.book_cafes = await cafeList(body.book_cafes, main);
+      }
       if ((patch.role ?? target.role) === "board"){ patch.cafe_id = null; patch.can_book = false; patch.see_all = true; }
-      if (patch.can_book === false){ patch.can_move = false; patch.can_cancel = false; patch.can_refund = false; }
+      if (patch.can_book === false || patch.cafe_id === null){ patch.can_move = false; patch.can_cancel = false; patch.can_refund = false; patch.book_cafes = []; }
+      if ((patch.role ?? target.role) === "board") patch.book_cafes = [];
     }
     if (Object.keys(patch).length) {
       const { error } = await admin.from("profiles").update(patch).eq("id", id);
