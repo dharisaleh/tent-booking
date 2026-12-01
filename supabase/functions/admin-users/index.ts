@@ -105,7 +105,8 @@ Deno.serve(async (req) => {
     const { error: pe } = await admin.from("profiles").insert({ id: data.user.id, username, display_name, role, cafe_id,
       can_book: role === "staff" && !!body.can_book && !!cafe_id, see_all: role === "board" || !!body.see_all || !cafe_id,
       ...extras(role === "staff" && !!body.can_book && !!cafe_id),
-      book_cafes: role === "staff" && !!body.can_book && !!cafe_id ? await cafeList(body.book_cafes, cafe_id) : [] });
+      book_cafes: role === "staff" && !!body.can_book && !!cafe_id ? await cafeList(body.book_cafes, cafe_id) : [],
+      can_checkout: role === "staff" && !!cafe_id && !!body.can_checkout });
     if (pe) { await admin.auth.admin.deleteUser(data.user.id); return json({ error: "profile_failed", detail: pe.message }, 400); }
     return json({ ok: true, id: data.user.id });
   }
@@ -122,14 +123,14 @@ Deno.serve(async (req) => {
       if (body.see_all !== undefined) patch.see_all = !!body.see_all;
       if (patch.cafe_id === null){ patch.can_book = false; patch.see_all = true; }
       if (body.role === "board" || body.role === "staff") patch.role = body.role;
-      for (const k of ["can_move", "can_cancel", "can_refund"]) if (body[k] !== undefined) patch[k] = !!body[k];
+      for (const k of ["can_move", "can_cancel", "can_refund", "can_checkout"]) if (body[k] !== undefined) patch[k] = !!body[k];
       if (body.book_cafes !== undefined){
         const main = patch.cafe_id !== undefined ? patch.cafe_id as string | null : (await admin.from("profiles").select("cafe_id").eq("id", id).maybeSingle()).data?.cafe_id ?? null;
         patch.book_cafes = await cafeList(body.book_cafes, main);
       }
       if ((patch.role ?? target.role) === "board"){ patch.cafe_id = null; patch.can_book = false; patch.see_all = true; }
       if (patch.can_book === false || patch.cafe_id === null){ patch.can_move = false; patch.can_cancel = false; patch.can_refund = false; patch.book_cafes = []; }
-      if ((patch.role ?? target.role) === "board") patch.book_cafes = [];
+      if ((patch.role ?? target.role) === "board"){ patch.book_cafes = []; patch.can_checkout = false; }
     }
     if (Object.keys(patch).length) {
       const { error } = await admin.from("profiles").update(patch).eq("id", id);

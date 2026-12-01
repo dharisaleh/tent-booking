@@ -166,6 +166,8 @@ select.f{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px
 .cafeRow small.mn{color:var(--acc)}
 
 /* حالات الخيام */
+.pt.out{color:#7b3fe4}.pt.out b{color:#7b3fe4!important}.tent.out{border-color:#7b3fe4;background:#f1e9ff}.tent.out .pill{background:#7b3fe4}
+.flag.out{background:#f1e9ff;color:#5b21b6;border:1px solid #c9b2f5}.btn.purple{background:#7b3fe4;color:#fff}
 .pt.free{color:var(--freec)}.pt.busy{color:var(--bk)}.pt.soon{color:var(--soon)}.pt.over{color:var(--over)}
 .pt.over svg,.pt.over b{animation:blink 1s steps(2,start) infinite}
 @keyframes blink{to{visibility:hidden}}
@@ -418,12 +420,15 @@ let db = true, me = null, meP = null, canAdmin = false, owner = false, board = f
 // المقاهي اللي الموظف يحجز فيها: مقهاه الأساسي + المقاهي الإضافية
 const myBookCafe = c => !!meP && meP.can_book && (meP.cafe_id === c.id || (meP.book_cafes || []).includes(c.id));
 function canBook(c){ return !!c && !!meP && (owner || myBookCafe(c)); }
+// 🚪 يقدر يسجّل خروج الزبون: اللي يحجز بالمقهى، أو موظف اطلاع عنده ميزة تسجيل الخروج
+function canCheckout(c){ return !!c && !!meP && (owner || myBookCafe(c) || (meP.role === 'staff' && meP.can_checkout && (meP.cafe_id === c.id || (meP.book_cafes || []).includes(c.id)))); }
+const pendOut = (c, n) => tentBookings(c, n).find(x => x.outAt && !x.done);
 // مميزات إضافية: move = تبديل الخيمة، cancel = إلغاء أي حجز، refund = إرجاع الفلوس
 function perm(k, c){ return owner || (!!c && !!meP && meP.role === 'staff' && myBookCafe(c) && !!meP['can_' + k]); }
 async function q(p){ const { data, error } = await p; if (error) throw error; return data; }
 function normB(r){ return { id: r.id, cafeId: r.cafe_id, date: r.date, tent: r.tent, start: r.start_m != null ? r.start_m / 60 : r.start_h, end: r.end_m != null ? r.end_m / 60 : r.end_h, name: r.name,
   phone: r.phone || '', people: r.people, note: r.note || '', rate: Number(r.rate), price: Number(r.price), done: r.done,
-  by: r.created_by, at: r.created_at ? new Date(r.created_at).getTime() : 0,
+  by: r.created_by, at: r.created_at ? new Date(r.created_at).getTime() : 0, outBy: r.out_by || null, outAt: r.out_at ? new Date(r.out_at).getTime() : 0,
   paid: !!r.paid, source: r.source || 'staff', payMethod: r.pay_method, paidAmount: Number(r.paid_amount || 0), paidBy: r.paid_by, paidAt: r.paid_at ? new Date(r.paid_at).getTime() : 0 }; }
 const PM = { cash: '💵 كاش', knet: '💳 كي نت' };
 function due(b){ return Math.max(0, Math.round((Number(b.price) - (b.paid ? b.paidAmount : 0)) * 1000) / 1000); }
@@ -490,6 +495,7 @@ function isLive(c){ return selDate === dstr(new Date()) && curHour(c) === new Da
 function tentState(c, n, H){
   if (isLive(c)){
     const m = nowMin(), list = tentBookings(c, n);
+    const po = list.find(b => b.outAt && !b.done); if (po) return { s: 'out', b: po };   // 🟣 طلع وينتظر اعتماد
     const act = list.find(b => bStart(b,c) * 60 <= m && m < bEnd(b,c) * 60);
     if (act) return { s: bEnd(act,c) * 60 - m <= cfg(c).soon ? 'soon' : 'busy', b: act, left: bEnd(act,c) * 60 - m };
     const over = list.filter(b => !b.done && bEnd(b,c) * 60 <= m).pop();
@@ -498,7 +504,7 @@ function tentState(c, n, H){
   }
   const b = bookingAt(c, n, H); return b ? { s: 'busy', b } : { s: 'free' };
 }
-const ST_LABEL = { free: 'فاضية', busy: 'محجوزة', soon: 'قرب يخلص', over: 'خلص الوقت' };
+const ST_LABEL = { free: 'فاضية', busy: 'محجوزة', soon: 'قرب يخلص', over: 'خلص الوقت', out: 'طلع · ينتظر اعتماد' };
 function dateLabel(){
   const d = parse(selDate);
   let t = d.toLocaleDateString('ar-KW-u-nu-latn',{weekday:'long',day:'numeric',month:'long'});
@@ -578,7 +584,7 @@ function render(){
     html += `<button class="tent ${st.s}" data-n="${n}"><div class="n">خيمة ${n}<span class="pill">${ST_LABEL[st.s]}</span></div>
       ${strip(cafe, n, H)}<div class="meta">${lines || (canBook(cafe) ? 'ما عليها حجز · اضغط للحجز' : 'ما عليها حجز')}</div></button>`;
   }
-  grid.innerHTML = `<div style="grid-column:1/-1"><div class="liverow"><button class="live wait" id="liveB" title="حالة الاتصال المباشر"><i></i><span>يتصل…</span></button></div><div class="legend"><span style="--c:var(--bk)">محجوزة</span><span style="--c:var(--freec)">فاضية</span><span style="--c:var(--soon)">قرب يخلص</span><span class="lo" style="--c:var(--over)">خلص الوقت</span></div></div>` + html;
+  grid.innerHTML = `<div style="grid-column:1/-1"><div class="liverow"><button class="live wait" id="liveB" title="حالة الاتصال المباشر"><i></i><span>يتصل…</span></button></div><div class="legend"><span style="--c:var(--bk)">محجوزة</span><span style="--c:var(--freec)">فاضية</span><span style="--c:var(--soon)">قرب يخلص</span><span class="lo" style="--c:var(--over)">خلص الوقت</span><span style="--c:#7b3fe4">طلع · ينتظر اعتماد</span></div></div>` + html;
   bindTentClicks(cafe, '.tent');
 }
 
@@ -597,6 +603,7 @@ function errText(e){
   if (e && e.message === 'range') return 'وقت النهاية لازم يكون بعد وقت البداية.';
   const c = e && e.code;
   if (c === '23P01') return 'هالوقت محجوز على هالخيمة. اختار وقت ثاني.';
+  if (/out_pending/.test((e && e.message) || '')) return '🟣 الخيمة تنتظر اعتماد خروج الزبون اللي قبل، ما تنحجز لين صاحب الحجز يعتمد.';
   if (/not_creator/.test((e && e.message) || '')) return 'التعديل والإلغاء للموظف اللي سجّل الحجز أو المالك بس.';
   if (/paid_locked/.test((e && e.message) || '')) return 'هالحجز مدفوع، ما يصير تعدّله أو تحذفه. كلّم المالك.';
   if (c === '42501' || /row-level security|permission/i.test((e && e.message) || '')) return 'ما عندك صلاحية تعدّل هني.';
@@ -616,17 +623,23 @@ function openTent(cafe, n){
   const cards = list.slice().sort((a, b) => bStart(b, cafe) - bStart(a, cafe)).map(b => {   // الأحدث فوق والقديم تحت
     const hrs = bEnd(b,cafe) - bStart(b,cafe), endM = bEnd(b,cafe) * 60, stM = bStart(b,cafe) * 60;
     let flag = '', extra = '';
-    if (live && !b.done && endM <= m){
+    const mineB = owner || b.by === me, outBtn = mineB ? `<button class="btn green" data-done="${esc(b.id)}">✅ طلع الزبون</button>` : canCheckout(cafe) ? `<button class="btn purple" data-out="${esc(b.id)}">🚪 طلع الزبون</button>` : '';
+    if (!b.done && b.outAt){
+      const tmO = new Date(b.outAt).toLocaleTimeString('ar-KW-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+      flag = `<div class="flag out">🚪 ${esc(pname(b.outBy))} سجّل إن الزبون طلع · ${tmO}<br>⏳ ينتظر اعتماد ${esc(pname(b.by))}</div>`;
+      if (mineB) extra = `<button class="btn green" data-done="${esc(b.id)}">✅ اعتمد الخروج</button><button class="btn ghost" data-outno="${esc(b.id)}">↩️ الزبون ما طلع</button>`;
+    } else if (live && !b.done && endM <= m){
       flag = `<div class="flag over">⏰ خلص وقت الحجز</div>`;
-      if (!RO) extra = `<button class="btn green" data-done="${esc(b.id)}">✅ طلع الزبون</button><button class="btn ghost" data-ext="${esc(b.id)}">⏱️ تمديد</button>`;
+      extra = outBtn + (!RO ? `<button class="btn ghost" data-ext="${esc(b.id)}">⏱️ تمديد</button>` : '');
     } else if (live && stM <= m && m < endM && endM - m <= cfg(cafe).soon){
       flag = `<div class="flag soon">⏳ باقي ${endM - m} دقيقة</div>`;
       if (!RO) extra = `<button class="btn ghost" data-ext="${esc(b.id)}">⏱️ تمديد</button>`;
     } else if (b.done){ flag = `<div class="flag done">✔️ طلع الزبون</div>`; }
-    if (!RO && !b.done && !extra.includes('data-ext')) extra += `<button class="btn ghost" data-ext="${esc(b.id)}">⏱️ تمديد</button>`;
+    if (live && !b.done && !b.outAt && stM <= m && m < endM && !extra.includes('data-done') && !extra.includes('data-out')) extra = outBtn + extra;   // طلع قبل وقته
+    if (!RO && !b.done && !b.outAt && !extra.includes('data-ext')) extra += `<button class="btn ghost" data-ext="${esc(b.id)}">⏱️ تمديد</button>`;
     const left = due(b);
     // طلع الزبون ما يصير إلا بعد ما يندفع الحساب كامل
-    if (left > 0) extra = extra.replace(/<button class="btn green" data-done="[^"]*">✅ طلع الزبون<\/button>/, '');
+    if (left > 0 && /data-done/.test(extra)){ extra = extra.replace(/<button class="btn green" data-done="[^"]*">[^<]*<\/button>/, ''); if (b.outAt) flag += `<div class="flag over" style="animation:none">💵 لازم ينقبض الباقي ${money(left)} قبل اعتماد الخروج</div>`; }
     let pay = '';
     if (!b.paid) pay = `<div class="pay unpaid">⏳ ما انحسب · ${money(b.price)}</div>`;
     else if (left > 0) pay = `<div class="pay part">⚠️ انقبض ${money(b.paidAmount)} · باقي ${money(left)} (تمديد)</div>`;
@@ -691,6 +704,16 @@ function openTent(cafe, n){
   $('#sheet').querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     try { await q(sb.from('bookings').update({ done: true, done_by: me, done_at: new Date().toISOString() }).eq('id', b.dataset.done)); await loadBookings(); }
+    catch(err){ $('#ferr').textContent = errText(err); b.disabled = false; }
+  });
+  $('#sheet').querySelectorAll('[data-out]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await q(sb.rpc('mark_out', { p_id: b.dataset.out })); toast('soon', '🚪 انسجل خروج الزبون', 'الخيمة صارت بنفسجية لين يعتمد صاحب الحجز', null, 3500); await loadBookings(); }
+    catch(err){ $('#ferr').textContent = errText(err); b.disabled = false; }
+  });
+  $('#sheet').querySelectorAll('[data-outno]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await q(sb.from('bookings').update({ out_by: null, out_at: null }).eq('id', b.dataset.outno)); await loadBookings(); }
     catch(err){ $('#ferr').textContent = errText(err); b.disabled = false; }
   });
   $('#sheet').querySelectorAll('[data-ext]').forEach(b => b.onclick = () => { const bk = list.find(x => x.id === b.dataset.ext); if (bk) openExtend(cafe, n, bk); });
@@ -812,6 +835,7 @@ function openBook(cafe, n, existing){
     if (s < C.open - 1e-9 || s >= C.close) return `البداية لازم بين ${hl(C.open)} و ${hl(C.close)}`;
     if (e <= s) return 'وقت النهاية لازم بعد البداية';
     if (e > C.close + 1e-9) return `النهاية لازم قبل السكير (${hl(C.close)})`;
+    const po = pendOut(cafe, n); if (po && po.id !== b.id) return `الخيمة تنتظر اعتماد خروج ${esc(po.name)} من ${esc(pname(po.by))}`;
     const hit = tentBookings(cafe, n).find(x => x.id !== b.id && bStart(x, cafe) < e - 1e-9 && s < bEnd(x, cafe) - 1e-9);
     if (hit) return `هالوقت يتعارض مع حجز ${esc(hit.name)} (${hl(bStart(hit, cafe))}–${hl(bEnd(hit, cafe))})`;
     return '';
@@ -957,7 +981,7 @@ function renderMap(cafe, total, H){
   const mapW = Math.round(W * (L.wratio || 1) * Z), mapH = Math.round(baseH * Z);  // عرض اللوحة (المالك يقدر يعرّضها)
   const old = $('#mapwrap'), keep = old ? { l: old.scrollLeft, t: old.scrollTop } : null;
   const crowded = total > 20;
-  let h = `<div class="liverow"><button class="live wait" id="liveB" title="حالة الاتصال المباشر"><i></i><span>يتصل…</span></button></div><div class="legend"><span style="--c:var(--bk)">محجوزة</span><span style="--c:var(--freec)">فاضية</span><span style="--c:var(--soon)">قرب يخلص</span><span class="lo" style="--c:var(--over)">خلص الوقت</span></div><div class="zoombar"><button class="mini" id="zOut">🔍➖</button><span>${Math.round(Z * 100)}%</span><button class="mini" id="zIn">🔍➕</button><button class="mini" id="zFit">عرض الكل</button></div><div class="mapwrap" id="mapwrap"><div class="map ${editing ? 'edit mode-' + editMode : ''} ${crowded ? 'crowd' : ''}" id="map" style="--s:${S}px;aspect-ratio:auto;width:${mapW}px;height:${mapH}px;max-height:none">`;
+  let h = `<div class="liverow"><button class="live wait" id="liveB" title="حالة الاتصال المباشر"><i></i><span>يتصل…</span></button></div><div class="legend"><span style="--c:var(--bk)">محجوزة</span><span style="--c:var(--freec)">فاضية</span><span style="--c:var(--soon)">قرب يخلص</span><span class="lo" style="--c:var(--over)">خلص الوقت</span><span style="--c:#7b3fe4">طلع · ينتظر اعتماد</span></div><div class="zoombar"><button class="mini" id="zOut">🔍➖</button><span>${Math.round(Z * 100)}%</span><button class="mini" id="zIn">🔍➕</button><button class="mini" id="zFit">عرض الكل</button></div><div class="mapwrap" id="mapwrap"><div class="map ${editing ? 'edit mode-' + editMode : ''} ${crowded ? 'crowd' : ''}" id="map" style="--s:${S}px;aspect-ratio:auto;width:${mapW}px;height:${mapH}px;max-height:none">`;
   h += areasHtml(L.areas, editing);
   L.marks.forEach((m, i) => {
     h += `<div class="mark" data-drag data-m="${i}" style="left:${Number(m.x)||50}%;top:${Number(m.y)||50}%">${esc(m.t)}${editing ? `<i data-x="${i}">×</i>` : ''}</div>`;
@@ -1458,7 +1482,7 @@ function openUsers(){
   const list = Object.values(people).sort((a,b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || a.display_name.localeCompare(b.display_name, 'ar'))
     .map(p => {
       const c = cafes.find(x => x.id === p.cafe_id);
-      const tag = p.role === 'owner' ? '👑 المالك · كل المقاهي' : p.role === 'board' ? '📊 عضو مجلس إدارة · يشوف التحليلات بس' : (c ? esc(c.name) + ' · ' + (p.can_book ? '✅ يحجز' + ((p.book_cafes || []).length ? ' + ' + (p.book_cafes || []).map(id => { const x = cafes.find(y => y.id === id); return x ? esc(x.name) : ''; }).filter(Boolean).join(' + ') : '') : '👁️ اطلاع فقط') : '👁️ اطلاع فقط') + (p.role === 'staff' && p.can_book ? (p.can_move ? ' · 🔀' : '') + (p.can_cancel ? ' · 🗑️' : '') + (p.can_refund ? ' · ↩️' : '') : '') + (p.role !== 'staff' ? '' : (p.see_all ? ' · 🌐 يشوف كل المقاهي' : ' · 🏪 يشوف مقهاه بس'));
+      const tag = p.role === 'owner' ? '👑 المالك · كل المقاهي' : p.role === 'board' ? '📊 عضو مجلس إدارة · يشوف التحليلات بس' : (c ? esc(c.name) + ' · ' + (p.can_book ? '✅ يحجز' + ((p.book_cafes || []).length ? ' + ' + (p.book_cafes || []).map(id => { const x = cafes.find(y => y.id === id); return x ? esc(x.name) : ''; }).filter(Boolean).join(' + ') : '') : '👁️ اطلاع فقط' + (p.can_checkout ? ' · 🚪 يسجّل الخروج' : '')) : '👁️ اطلاع فقط') + (p.role === 'staff' && p.can_book ? (p.can_move ? ' · 🔀' : '') + (p.can_cancel ? ' · 🗑️' : '') + (p.can_refund ? ' · ↩️' : '') : '') + (p.role !== 'staff' ? '' : (p.see_all ? ' · 🌐 يشوف كل المقاهي' : ' · 🏪 يشوف مقهاه بس'));
       return `<div class="cafeRow"><div><b>${esc(p.display_name)}</b><small dir="ltr" style="text-align:right">${esc(p.username)}</small><small class="mn">${tag}</small><small class="seen">${seenTxt(p.last_seen)}</small><small class="devs" data-dev="${esc(p.id)}"></small></div>
         <button class="mini" data-ue="${esc(p.id)}">تعديل</button>${p.role === 'owner' ? '' : `<button class="mini" data-uk="${esc(p.id)}" title="يطلّعه من كل الجوالات">🚪 طلّعه</button><button class="mini d" data-ud="${esc(p.id)}">حذف</button>`}</div>`;
     }).join('');
@@ -1475,6 +1499,7 @@ function openUsers(){
         <label>المقهى</label><select class="f" name="cafe">${cafeOpts('')}</select>
         <label>الصلاحية</label><select class="f" name="perm"><option value="view">👁️ اطلاع فقط</option><option value="book">✅ يضيف حجوزات بمقهاه</option></select>
         <div id="xcafes"><label>يحجز بعد في</label><div id="xcafeList"></div></div>
+        <div id="xout"><label>ميزة للي يطالع</label><label class="ck"><input type="checkbox" name="can_checkout"> 🚪 تسجيل خروج الزبون (يطلع له زر «طلع الزبون» بس)</label></div>
         <div id="xperm"><label>مميزات إضافية</label>
           <label class="ck"><input type="checkbox" name="can_move"> 🔀 تبديل الخيام (ينقل أي حجز لخيمة ثانية)</label>
           <label class="ck"><input type="checkbox" name="can_cancel"> 🗑️ إلغاء أي حجز بمقهاه</label>
@@ -1493,7 +1518,7 @@ function openUsers(){
   const drawX = () => { const main = form.cafe.value, others = cafes.filter(c => c.id !== main);
     $('#xcafeList').innerHTML = others.length ? others.map(c => `<label class="ck"><input type="checkbox" data-xc="${esc(c.id)}" ${xSel.includes(c.id) ? 'checked' : ''}> 🏪 ${esc(c.name)}</label>`).join('') : '<div class="sub">ما في مقاهي ثانية.</div>';
     $('#xcafeList').querySelectorAll('[data-xc]').forEach(x => x.onchange = () => { xSel = xSel.filter(i => i !== x.dataset.xc); if (x.checked) xSel.push(x.dataset.xc); }); };
-  const xp = () => { const on = form.perm.value === 'book'; $('#xperm').hidden = !on; $('#xcafes').hidden = !on || !form.cafe.value; drawX(); };
+  const xp = () => { const on = form.perm.value === 'book'; $('#xperm').hidden = !on; $('#xcafes').hidden = !on || !form.cafe.value; $('#xout').hidden = on || !form.cafe.value; drawX(); };
   form.perm.onchange = xp; form.cafe.addEventListener('change', () => { xSel = xSel.filter(i => i !== form.cafe.value); xp(); }); xp();
   $('#sheet').querySelectorAll('[data-ue]').forEach(b => b.onclick = () => {
     const p = people[b.dataset.ue]; if (!p) return;
@@ -1502,7 +1527,7 @@ function openUsers(){
     $('#roleBox').hidden = p.role === 'owner'; form.role.value = p.role === 'board' ? 'board' : 'staff';
     $('#staffOnly').hidden = p.role !== 'staff';
     form.cafe.value = p.cafe_id || ''; form.perm.value = p.can_book ? 'book' : 'view'; form.scope.value = p.see_all ? 'all' : 'own';
-    form.can_move.checked = !!p.can_move; form.can_cancel.checked = !!p.can_cancel; form.can_refund.checked = !!p.can_refund; xSel = (p.book_cafes || []).slice(); xp();
+    form.can_move.checked = !!p.can_move; form.can_cancel.checked = !!p.can_cancel; form.can_refund.checked = !!p.can_refund; xSel = (p.book_cafes || []).slice(); form.can_checkout.checked = !!p.can_checkout; xp();
     $('#uft').textContent = '✏️ تعديل: ' + p.display_name; form.dname.focus();
   });
   $('#sheet').querySelectorAll('[data-uk]').forEach(b => b.onclick = async () => {
@@ -1524,7 +1549,7 @@ function openUsers(){
     const id = form.uid.value, role = form.role.value, isB = role === 'board';
     const cafe_id = isB ? null : (form.cafe.value || null), can_book = !isB && form.perm.value === 'book', see_all = isB || form.scope.value === 'all';
     const isOwnerEdit = id && people[id] && people[id].role === 'owner';
-    const ex = { book_cafes: can_book ? xSel.filter(i => i !== cafe_id) : [], can_move: can_book && form.can_move.checked, can_cancel: can_book && form.can_cancel.checked, can_refund: can_book && form.can_refund.checked };
+    const ex = { can_checkout: !isB && !can_book && !!cafe_id && form.can_checkout.checked, book_cafes: can_book ? xSel.filter(i => i !== cafe_id) : [], can_move: can_book && form.can_move.checked, can_cancel: can_book && form.can_cancel.checked, can_refund: can_book && form.can_refund.checked };
     try {
       if (!isOwnerEdit && !isB && (can_book || !see_all) && !cafe_id) throw new Error('need_cafe');
       if (id) await callAdmin(isOwnerEdit ? { action: 'update', id, display_name: form.dname.value, password: form.pw.value }
@@ -1603,7 +1628,9 @@ function logText(r){
     case 'paid': return { t: `قبض ${money((a.paid_amount || 0) - (b.paid ? (b.paid_amount || 0) : 0))} · ${PM[a.pay_method] || ''}`, good: true };
     case 'unpaid': return { t: `ألغى الدفع (${money(b.paid_amount)})`, bad: true };
     case 'extend': return { t: `مدّد لين ${hl(xe(a))} · السعر صار ${money(a.price)}` };
-    case 'done': return { t: 'طلع الزبون' };
+    case 'done': return { t: b && b.out_at ? '✅ اعتمد خروج الزبون' : 'طلع الزبون' };
+    case 'out': return { t: '🚪 سجّل إن الزبون طلع (ينتظر اعتماد)' };
+    case 'out_reject': return { t: '↩️ رفض الخروج (الزبون ما طلع)' };
     default: {
       const ch = [];
       if (a.name !== b.name) ch.push(`الاسم: ${esc(b.name)} ← ${esc(a.name)}`);
@@ -1965,7 +1992,11 @@ async function checkAlerts(){
     rows.filter(b => b.cafeId === c.id && b.name && !b.done).forEach(b => {
       const endM = bEnd(b, c) * 60, stM = bStart(b, c) * 60, left = endM - m;
       const open = () => { if (!$('#dash').hidden) closeDash(); selDate = dstr(new Date()); selCafe = c.id; subscribeBookings(); setTimeout(() => openTent(c, Number(b.tent)), 400); };
-      const keyS = b.id + ':' + b.end + ':soon', keyO = b.id + ':' + b.end + ':over';
+      const keyS = b.id + ':' + b.end + ':soon', keyO = b.id + ':' + b.end + ':over', keyA = b.id + ':out';
+      if (b.outAt){   // 🟣 طلع: ينبّه صاحب الحجز (والمالك) يعتمد الخروج
+        if ((b.by === me || owner) && (!alerted[keyA] || now - alerted[keyA] > 3 * 60000)){ alerted[keyA] = now; play('soon');
+          toast('soon', `🚪 خيمة ${b.tent}: الزبون طلع`, `${c.name} · ${b.name} · سجّله ${pname(b.outBy)} · اعتمد الخروج`, open); }
+        return; }
       if (stM <= m && left > 0 && left <= cfg(c).soon && !alerted[keyS]){
         alerted[keyS] = now; play('soon');
         toast('soon', `⏳ خيمة ${b.tent} باقي ${left} دقيقة`, `${c.name} · ${b.name} · يخلص ${hl(bEnd(b, c))}`, open);
@@ -2072,7 +2103,7 @@ function openDeepLink(u){
 /* ---------- البيانات ---------- */
 async function loadCafes(){ cafes = (await q(sb.from('cafes').select('*').order('sort'))).map(normC); cafesLoaded = true; render(); }
 async function loadPeople(){
-  const rows = await q(sb.from('profiles').select('id, username, display_name, role, cafe_id, can_book, see_all, can_move, can_cancel, can_refund, last_seen, kicked_at, book_cafes'));
+  const rows = await q(sb.from('profiles').select('id, username, display_name, role, cafe_id, can_book, see_all, can_move, can_cancel, can_refund, last_seen, kicked_at, book_cafes, can_checkout'));
   people = {}; rows.forEach(r => people[r.id] = r);
   const prevKick = meP && meP.kicked_at; meP = people[me] || null; if (meP && (!prevKick || meP.kicked_at !== prevKick)) touchSeen(); owner = !!meP && meP.role === 'owner'; board = !!meP && meP.role === 'board'; canAdmin = owner;
   render();

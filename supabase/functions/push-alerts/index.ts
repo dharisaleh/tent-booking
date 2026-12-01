@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
 
   // ---- قبل النهاية ولما يخلص الوقت
   const { data: rows } = await admin.from("bookings")
-    .select("id, cafe_id, date, tent, start_m, end_m, name, price, paid, paid_amount")
+    .select("id, cafe_id, date, tent, start_m, end_m, name, price, paid, paid_amount, out_at, out_by, created_by")
     .in("date", [today, yday]).eq("done", false);
   if (!rows || !rows.length) return json({ ok: true, checked: 0, pushes });
   const sent = await sentFor(rows.map((r: any) => r.id));
@@ -125,6 +125,15 @@ Deno.serve(async (req) => {
     const due = Math.max(0, Number(b.price) - (b.paid ? Number(b.paid_amount) : 0));
     const where = `${cafeName(b.cafe_id)} · ${b.name} · ${hm(b.start_m)}–${hm(b.end_m)}`;
     const url = `./?d=${b.date}&c=${b.cafe_id}&t=${b.tent}`;
+    // 🟣 الموظف اللي يطالع سجّل خروج الزبون: ينبّه صاحب الحجز يعتمد (ولو ما عنده إشعارات، المالك)
+    if (b.out_at) {
+      if (!sent.get(`${b.id}:outreq:${b.end_m}`)) {
+        const to = b.created_by && subscribed.has(b.created_by) ? [b.created_by] : owners;
+        pushes += await sendTo(to, { title: `🚪 خيمة ${b.tent}: الزبون طلع`, body: `${cafeName(b.cafe_id)} · ${b.name} · اعتمد الخروج عشان الخيمة تنفتح`, tag: `out-${b.id}`, url, urgent: true });
+        await mark(sent, b, "outreq");
+      }
+      continue;
+    }
 
     if (started && left > 0 && left <= soonOf(b.cafe_id) && !sent.get(`${b.id}:soon:${b.end_m}`)) {
       pushes += await sendTo(staffOf(b.cafe_id), { title: `⏳ خيمة ${b.tent} باقي ${left} دقيقة`, body: where, tag: `b-${b.id}`, url });
