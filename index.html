@@ -147,6 +147,10 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .ctab tr.sel td{background:var(--bkbg)}.udet{margin-top:10px;border-top:2px solid var(--line);padding-top:8px}.udh{font-weight:800}
 .crow.mv{border-color:#2b7de9;background:#e8f1fd}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
+.wdet{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}.wdet summary{font-weight:800;cursor:pointer}
+.hrow2{display:grid;grid-template-columns:92px 1fr 40px 74px;align-items:center;gap:6px;font-size:12px;margin:3px 0}.hrow2 b{font-size:12px}.hrow2 span{font-weight:800;text-align:center}.hrow2 small{color:var(--mut)}
+.hbar2{height:12px;background:#eee;border-radius:99px;overflow:hidden}.hbar2 i{display:block;height:100%;border-radius:99px}
+.heatw{overflow-x:auto}.heat{border-collapse:separate;border-spacing:2px;font-size:11px;min-width:100%}.heat th{font-weight:700;color:var(--mut);padding:2px 3px;white-space:nowrap}.heat td{color:#fff;font-weight:800;text-align:center;border-radius:4px;padding:4px 2px;min-width:24px}
 .wtop{margin-top:10px;font-size:13px;line-height:1.9}.wtop span{display:inline-block;background:var(--overbg);color:var(--over);border-radius:8px;padding:0 6px;margin:0 3px;font-weight:700}.wtop small{font-weight:500}
 .cday{margin-top:10px}.cdh{font-weight:800;margin-bottom:4px}.cdh small{color:var(--mut);font-weight:600}
 .crow{border-right:3px solid var(--over);background:var(--overbg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}.crow.rf{border-color:#d69a00;background:#fff6d6}.crow small{color:#555;line-height:1.6}
@@ -1806,7 +1810,7 @@ function dashBody({ from, to, B, logs, dels }){
 function wasteReport(list, sel, days, cafeOf){
   const today = dstr(new Date()), nowH = nowMin() / 60, r1 = v => Math.round(v * 10) / 10;
   const rows = sel.map(c => {
-    const C = cfg(c), T = tentsOf(c); let cap = 0, used = 0; const hourFree = {};
+    const C = cfg(c), T = tentsOf(c); let cap = 0, used = 0; const hourFree = {}, hourCap = {}, wk = {};
     days.filter(d => d <= today).forEach(d => {
       const endH = d === today ? Math.min(C.close, Math.max(C.open, nowH)) : C.close;   // اليوم: لين الحين بس
       cap += T * (endH - C.open);
@@ -1815,11 +1819,13 @@ function wasteReport(list, sel, days, cafeOf){
       for (let h = C.open; h < Math.ceil(endH); h++){   // كم خيمة فاضية بكل ساعة
         const he = Math.min(h + 1, endH); let busyH = 0;
         bs.forEach(b => busyH += Math.max(0, Math.min(bEnd(b, c), he) - Math.max(bStart(b, c), h)));
-        hourFree[h] = (hourFree[h] || 0) + Math.max(0, T * (he - h) - busyH);
+        const fr = Math.max(0, T * (he - h) - busyH), cp = T * (he - h);
+        hourFree[h] = (hourFree[h] || 0) + fr; hourCap[h] = (hourCap[h] || 0) + cp;
+        const wd = parse(d).getDay(), k = wd + ':' + h; wk[k] = wk[k] || { f: 0, c: 0 }; wk[k].f += fr; wk[k].c += cp;   // يوم الأسبوع × الساعة
       }
     });
     const waste = Math.max(0, cap - used), top = Object.entries(hourFree).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    return { c, cap, used, waste, pct: cap ? Math.round(waste / cap * 100) : 0, lost: waste * Number(C.price), top, T };
+    return { c, cap, used, waste, pct: cap ? Math.round(waste / cap * 100) : 0, lost: waste * Number(C.price), top, T, hourFree, hourCap, wk, C };
   });
   const sum = rows.reduce((a, r) => ({ cap: a.cap + r.cap, used: a.used + r.used, waste: a.waste + r.waste, lost: a.lost + r.lost }), { cap: 0, used: 0, waste: 0, lost: 0 });
   const live = days.includes(today);
@@ -1828,7 +1834,24 @@ function wasteReport(list, sel, days, cafeOf){
     <table class="ctab"><tr><th>المقهى</th><th>⏱️ الإجمالي</th><th>✅ تأجرت</th><th>⏳ مهدورة</th><th>💸 دخل ضايع</th></tr>
     ${rows.map(r => `<tr><td><b>${esc(r.c.name)}</b><br><small>${r.T} خيمة</small></td><td>${r1(r.cap)}</td><td>${r1(r.used)}</td><td class="${r.pct >= 70 ? 'hi' : ''}">${r1(r.waste)}<br><small>${r.pct}%</small></td><td>${money(Math.round(r.lost * 1000) / 1000)}</td></tr>`).join('')}
     ${rows.length > 1 ? `<tr class="tot"><td>المجموع</td><td>${r1(sum.cap)}</td><td>${r1(sum.used)}</td><td>${r1(sum.waste)}<br><small>${sum.cap ? Math.round(sum.waste / sum.cap * 100) : 0}%</small></td><td>${money(Math.round(sum.lost * 1000) / 1000)}</td></tr>` : ''}</table>
-    <div class="wtop">${rows.filter(r => r.top.length).map(r => `<div><b>${esc(r.c.name)}</b> · أكثر الأوقات فاضية: ${r.top.map(([h, v]) => `<span>${hl(Number(h))} <small>(${r1(v)} ساعة)</small></span>`).join('')}</div>`).join('')}</div></div>`;
+    <div class="wtop">${rows.filter(r => r.top.length).map(r => `<div><b>${esc(r.c.name)}</b> · أكثر الأوقات فاضية: ${r.top.map(([h, v]) => `<span>${hl(Number(h))} <small>(${r1(v)} ساعة)</small></span>`).join('')}</div>`).join('')}</div>
+    ${rows.filter(r => Object.keys(r.hourCap).length).map(r => wasteHours(r, days)).join('')}</div>`;
+}
+// كل ساعة: كم إشغالها وكم مهدور، ولو الفترة أكثر من يوم: جدول أيام الأسبوع × الساعات
+function wasteHours(r, days){
+  const hrs = Object.keys(r.hourCap).map(Number).sort((a, b) => a - b), r1 = v => Math.round(v * 10) / 10;
+  const col = p => p >= 70 ? '#1fa463' : p >= 40 ? '#e0b100' : p >= 15 ? '#f08a24' : '#d64545';   // إشغال عالي أخضر ← قليل أحمر
+  const bars = hrs.map(h => { const cp = r.hourCap[h], fr = r.hourFree[h] || 0, occ = cp ? Math.round((cp - fr) / cp * 100) : 0;
+    return `<div class="hrow2"><b>${hl(h)}–${hl(h + 1)}</b><div class="hbar2"><i style="width:${Math.max(occ, 1)}%;background:${col(occ)}"></i></div><span>${occ}%</span><small>${r1(fr)} مهدورة</small></div>`; }).join('');
+  const WD = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const wds = [...new Set(days.filter(d => d <= dstr(new Date())).map(d => parse(d).getDay()))].sort((a, b) => ((a + 1) % 7) - ((b + 1) % 7));   // من السبت
+  const heat = wds.length > 1 ? `<div class="heatw"><table class="heat"><tr><th></th>${hrs.map(h => `<th>${hl(h).replace(/[صمظ]$/, '')}</th>`).join('')}</tr>
+    ${wds.map(w => `<tr><th>${WD[w]}</th>${hrs.map(h => { const x = r.wk[w + ':' + h]; if (!x || !x.c) return '<td></td>'; const occ = Math.round((x.c - x.f) / x.c * 100);
+      return `<td style="background:${col(occ)}" title="${WD[w]} ${hl(h)}: إشغال ${occ}%">${occ}</td>`; }).join('')}</tr>`).join('')}</table></div>
+    <div class="sub" style="margin-top:4px">الرقم = نسبة الإشغال % · 🟥 أحمر = أغلب الخيام فاضية (هني الخلل) · 🟩 أخضر = زحمة</div>` : '';
+  return `<details class="wdet" ${r === undefined ? '' : 'open'}><summary>🕒 ${esc(r.c.name)}: كل ساعة كم تأجرت</summary>
+    <div class="sub" style="margin:4px 0 6px">النسبة = كم من الخيام انحجزت بهالساعة. الأحمر يعني الساعة ضعيفة وتحتاج عرض أو تسويق.</div>${bars}
+    ${heat ? `<h4 style="margin:12px 0 4px">📅 حسب يوم الأسبوع</h4>${heat}` : ''}</details>`;
 }
 // 👤 تقرير الموظفين: لكل مستخدم كم حجز سجّل وكم ألغى وكم رجّع فلوس بالفترة المختارة، وتقدر تبحث عن موظف وتشوف تفاصيله
 function staffReport(list, dels, from, to, ids, cafeOf){
