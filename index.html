@@ -148,6 +148,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .crow.mv{border-color:#2b7de9;background:#e8f1fd}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
 .ctab td.mid{color:#d97706;font-weight:800}
+.ttw{overflow-x:auto;max-height:480px;overflow-y:auto;border:1px solid var(--line);border-radius:10px}.tt{font-size:12px;width:100%;margin:0}.tt b.hi{color:var(--over)}.tt b.mid{color:#d97706}.tt b.okc{color:var(--bk)}.tt td,.tt th{padding:6px 3px}.tt th{position:sticky;top:0;background:#fff;z-index:1}.tt td small{color:var(--mut);font-size:11px}.nore{color:var(--over);font-weight:800;font-size:12px}
 .wdet{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}.wdet summary{font-weight:800;cursor:pointer}
 .hrow2{display:grid;grid-template-columns:92px 1fr 40px 74px;align-items:center;gap:6px;font-size:12px;margin:3px 0}.hrow2 b{font-size:12px}.hrow2 span{font-weight:800;text-align:center}.hrow2 small{color:var(--mut)}
 .hbar2{height:12px;background:#eee;border-radius:99px;overflow:hidden}.hbar2 i{display:block;height:100%;border-radius:99px}
@@ -1726,6 +1727,7 @@ function drawDash(data){
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { dashRange = b.dataset.r; drawDash(null); loadDash(); });
   el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { dashCafe = b.dataset.c; if (data && !data.error) drawDash(data); });
   const keepPos = () => { const r = $('#staffRep'); return r ? r.getBoundingClientRect().top : null; }, back = top0 => { const r = $('#staffRep'); if (r && top0 != null) window.scrollBy(0, r.getBoundingClientRect().top - top0); };
+  el.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const y = window.scrollY; turnSort = b.dataset.ts; drawDash(data); window.scrollTo(0, y); });
   el.querySelectorAll('[data-su]').forEach(b => b.onclick = () => { const t0 = keepPos(); dashUser = dashUser === b.dataset.su ? '' : b.dataset.su; dashUf = 'all'; drawDash(data); back(t0); });
   el.querySelectorAll('[data-uf]').forEach(b => b.onclick = () => { const t0 = keepPos(); dashUf = b.dataset.uf; drawDash(data); back(t0); });
   const uq = $('#uq'); if (uq) uq.oninput = () => { const t0 = keepPos(), pos = uq.selectionStart; dashUq = uq.value; drawDash(data); back(t0); const u2 = $('#uq'); if (u2){ u2.focus(); try { u2.setSelectionRange(pos, pos); } catch(_){} } };
@@ -1820,8 +1822,13 @@ function turnReport(list, sel, cafeOf){
         const g = bStart(n, c) * 60 - pe; if (g >= 0 && g < 6 * 60) gaps.push({ p, n, v: g }); } });
     const avg = a => a.length ? a.reduce((s, x) => s + x.v, 0) / a.length : 0;
     const lateOnly = late.filter(x => x.v > 2);
+    // جدول كل حجز: متى انتهى، متى طلع فعلياً، وهل انحجزت الخيمة بعده ومتى
+    const rowsT = [];
+    Object.values(byT).forEach(arr => arr.forEach((b, i) => { const nx = arr[i + 1] || null, ex = leftAt(b), endM = bEnd(b, c) * 60;
+      const base = ex !== null ? Math.min(ex, endM + 600) : endM, gap = nx ? bStart(nx, c) * 60 - base : null;
+      rowsT.push({ b, nx, endM, ex, late: ex !== null ? ex - endM : null, gap: gap !== null && gap >= 0 ? gap : null }); }));
     return { c, n: L.length, rentAvg: L.length ? rent / L.length : 0, lateAvg: avg(late), lateN: lateOnly.length, lateAll: late.length, gapAvg: avg(gaps), gapN: gaps.length,
-      worstLate: lateOnly.sort((a, b) => b.v - a.v).slice(0, 5), worstGap: gaps.sort((a, b) => b.v - a.v).slice(0, 5) };
+      worstLate: lateOnly.sort((a, b) => b.v - a.v).slice(0, 5), worstGap: gaps.sort((a, b) => b.v - a.v).slice(0, 5), rowsT };
   });
   const cls = (v, a, b) => v >= b ? 'hi' : v >= a ? 'mid' : '';
   // المعدل العام لكل المقاهي المختارة (موزون بعدد الحالات)
@@ -1837,10 +1844,24 @@ function turnReport(list, sel, cafeOf){
     ${R.map(r => `<tr><td><b>${esc(r.c.name)}</b><br><small>${r.n} حجز</small></td><td>${r.n ? mm(r.rentAvg) : '—'}</td>
       <td class="${cls(r.lateAvg, 10, 20)}">${r.lateAll ? mm(r.lateAvg) + `<br><small>${r.lateN} من أصل ${r.lateAll} حالة متأخرة</small>` : '<small>لا يوجد خروج مسجّل</small>'}</td>
       <td class="${cls(r.gapAvg, 20, 45)}">${r.gapN ? mm(r.gapAvg) + `<br><small>${r.gapN} حالة</small>` : '—'}</td></tr>`).join('')}</table>
-    ${R.map(r => (r.worstLate.length || r.worstGap.length) ? `<details class="wdet"><summary>🔎 ${esc(r.c.name)}: الحالات الأعلى تأخيراً</summary>
-      ${r.worstLate.length ? `<h4 style="margin:8px 0 4px">⏰ أعلى حالات التأخير في الخروج</h4>` + r.worstLate.map(x => `<div class="crow"><b>خيمة ${x.b.tent} · ${esc(x.b.name)}</b> · مدة التأخير <b>${mm(x.v)}</b><br><small>${esc(x.b.date)} · انتهاء الحجز ${hl(bEnd(x.b, r.c))} · سجّل الخروج: ${esc(pname(x.b.outAt ? x.b.outBy : x.b.doneBy))} · سجّل الحجز: ${esc(pname(x.b.by))}</small></div>`).join('') : ''}
-      ${r.worstGap.length ? `<h4 style="margin:10px 0 4px">🔄 أطول فترات الشغور بين العملاء</h4>` + r.worstGap.map(x => `<div class="crow mv"><b>خيمة ${x.n.tent}</b> · مدة الشغور <b>${mm(x.v)}</b><br><small>${esc(x.n.date)} · خروج العميل: ${esc(x.p.name)} ← بدء حجز العميل التالي: ${esc(x.n.name)} الساعة ${hl(bStart(x.n, r.c))} (سجّله: ${esc(pname(x.n.by))})</small></div>`).join('') : ''}</details>` : '').join('')}
+    ${R.map(r => r.rowsT.length ? turnTable(r, mm) : '').join('')}
     <div class="sub" style="margin-top:6px">🟠 البرتقالي: تأخير متوسط · 🔴 الأحمر: تأخير مرتفع يستدعي المتابعة</div></div>`;
+}
+// جدول تفصيلي لكل مقهى: كل حجز ← انتهاؤه ← خروجه الفعلي ← هل أُجّرت الخيمة بعده ومتى
+let turnSort = 'gap';
+function turnTable(r, mm){
+  const c = r.c, tm = mins => mins === null ? '—' : hl(mins / 60);
+  const S = { gap: (a, b) => (b.gap ?? -1) - (a.gap ?? -1), late: (a, b) => (b.late ?? -1e9) - (a.late ?? -1e9), time: (a, b) => (b.b.date + String(1e6 + b.endM)).localeCompare(a.b.date + String(1e6 + a.endM)) };
+  const L = r.rowsT.slice().sort(S[turnSort] || S.gap);
+  const notRe = L.filter(x => !x.nx).length;
+  return `<details class="wdet" open><summary>📋 ${esc(c.name)}: تفاصيل كل حجز (${L.length})</summary>
+    <div class="sub" style="margin:4px 0">أُعيد تأجير الخيمة بعد ${L.length - notRe} حجز · لم تُؤجَّر بعد ${notRe} حجز</div>
+    <div class="chips" style="margin:4px 0 6px">${[['gap', 'الأطول شغوراً'], ['late', 'الأكثر تأخيراً'], ['time', 'الأحدث']].map(([k, t]) => `<button class="chip ${turnSort === k ? 'on' : ''}" data-ts="${k}">${t}</button>`).join('')}</div>
+    <div class="ttw"><table class="ctab tt"><tr><th>الخيمة</th><th>العميل</th><th>انتهاء الحجز</th><th>الخروج الفعلي<br>(التأخير)</th><th>الحجز التالي<br>(مدة الشغور)</th></tr>
+    ${L.map(x => `<tr><td><b>${x.b.tent}</b><br><small>${esc(x.b.date.slice(8))}/${esc(x.b.date.slice(5, 7))}</small></td><td>${esc(x.b.name)}<br><small>${esc(pname(x.b.by))}</small></td>
+      <td>${tm(x.endM)}</td>
+      <td>${x.ex !== null ? tm(x.ex) + `<br><b class="${x.late >= 20 ? 'hi' : x.late >= 10 ? 'mid' : 'okc'}">${x.late > 0 ? '+' + mm(x.late) : 'بالوقت'}</b><br><small>${esc(pname(x.b.outAt ? x.b.outBy : x.b.doneBy))}</small>` : '<small>لم يُسجَّل</small>'}</td>
+      <td>${x.nx ? '✅ ' + tm(bStart(x.nx, c) * 60) + (x.gap !== null ? `<br><b class="${x.gap >= 45 ? 'hi' : x.gap >= 20 ? 'mid' : 'okc'}">شغور ${mm(x.gap)}</b>` : '') + `<br><small>${esc(x.nx.name)} · ${esc(pname(x.nx.by))}</small>` : '<span class="nore">❌ لم تُؤجَّر</span>'}</td></tr>`).join('')}</table></div></details>`;
 }
 // ⏳ الساعات المهدورة: لكل مقهى كم ساعة خيام ما تأجرت (اليوم لين الحين بس)، وكم دخل ضاع، وأكثر الأوقات فاضية
 function wasteReport(list, sel, days, cafeOf){
