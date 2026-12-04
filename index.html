@@ -1855,23 +1855,23 @@ function daysReport(list, sel, days, cafeOf){
       ${sorted.map((x, i) => `<tr class="${i < 3 ? 'sel' : i >= sorted.length - 3 ? 'lowr' : ''}"><td>${i + 1}</td><td><b>${lbl(x)}</b></td><td>${money(Math.round(x.rev * 1000) / 1000)}</td><td>${x.n}</td><td>${Math.round(x.occ)}%</td></tr>`).join('')}</table></details></div>`;
 }
 // 📊 رسم أعمدة لكل مقهى لحاله: اضغط على العمود يطلع رقم اليوم
-function cafeBarsChart(list, sel, D, key){
+function cafeBarsChart(list, sel, D0, key){
+  const D = D0.slice(-7), WDN = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const unit = key === 'rev' ? ' د.ك' : key === 'n' ? ' حجز' : '%';
   const val = v => key === 'rev' ? money(Math.round(v * 1000) / 1000) : key === 'n' ? v + ' حجز' : Math.round(v) + '%';
-  return `<h4 style="margin:12px 0 2px">📊 كل مقهى لحاله</h4>` + sel.map((c, ci) => {
+  return `<h4 style="margin:12px 0 2px">📊 كل مقهى لحاله <small style="color:var(--mut);font-weight:500">(آخر ${D.length} أيام)</small></h4>` + sel.map((c, ci) => {
     const C = cfg(c), cap = tentsOf(c) * (C.close - C.open);
     const v = D.map(d => { const L = list.filter(b => b.cafeId === c.id && b.date === d); let rev = 0, hrs = 0;
       L.forEach(b => { rev += b.price; hrs += bEnd(b, c) - bStart(b, c); });
       return key === 'rev' ? rev : key === 'n' ? L.length : (cap ? hrs / cap * 100 : 0); });
-    const W = 340, H = 170, pl = 34, pr = 8, pt = 10, pb = 30, mx = Math.max(1, ...v), n = D.length;
+    const W = 340, H = 180, pl = 34, pr = 8, pt = 10, pb = 40, mx = Math.max(1, ...v), n = D.length;
     const bw = (W - pl - pr) / n, Y = x => pt + (H - pt - pb) * (1 - x / mx);
     const grid = [0, .5, 1].map(f => { const y = Y(mx * f); return `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${pl - 4}" y="${y + 3}" font-size="9" text-anchor="end" fill="#888">${Math.round(mx * f)}</text>`; }).join('');
-    const step = Math.ceil(n / 8);
-    const bars = v.map((x, i) => { const bx = pl + i * bw, w = Math.max(2, bw * .7), y = Y(x), lab = `${Number(D[i].slice(8))}/${Number(D[i].slice(5, 7))}`;
+    const bars = v.map((x, i) => { const bx = pl + i * bw, w = Math.max(2, bw * .7), y = Y(x), dt = `${Number(D[i].slice(8))}/${Number(D[i].slice(5, 7))}`, wd = WDN[new Date(D[i] + 'T12:00:00').getDay()], lab = wd + ' ' + dt;
       return `<g class="cbar" data-ro="cbro${ci}" data-t="يوم ${lab}: ${esc(val(x))}">
         <rect x="${bx}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent"/>
         <rect class="cb" x="${bx + (bw - w) / 2}" y="${y}" width="${w}" height="${Math.max(0, H - pb - y)}" rx="2" fill="#2b7de9"/></g>`
-        + (i % step === 0 || i === n - 1 ? `<text x="${bx + bw / 2}" y="${H - pb + 13}" font-size="9" text-anchor="middle" fill="#888">${lab}</text>` : ''); }).join('');
+        + `<text x="${bx + bw / 2}" y="${H - pb + 14}" font-size="8.3" font-weight="700" text-anchor="middle" direction="rtl" fill="#555">${wd}</text><text x="${bx + bw / 2}" y="${H - pb + 27}" font-size="8.5" text-anchor="middle" fill="#999">${dt}</text>`; }).join('');
     const tot = v.reduce((a, b) => a + b, 0);
     return `<div style="margin:10px 0 4px;display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(c.name)}</b><small style="color:var(--mut)">${key === 'occ' ? 'المتوسط ' + Math.round(tot / (n || 1)) + '%' : 'المجموع ' + val(tot)}</small></div>
       <div id="cbro${ci}" class="cbro">👆 اضغط على أي عمود</div>
