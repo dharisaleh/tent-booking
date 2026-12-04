@@ -147,6 +147,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .ctab tr.sel td{background:var(--bkbg)}.udet{margin-top:10px;border-top:2px solid var(--line);padding-top:8px}.udh{font-weight:800}
 .crow.mv{border-color:#2b7de9;background:#e8f1fd}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
+.ctab td.mid{color:#d97706;font-weight:800}
 .wdet{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}.wdet summary{font-weight:800;cursor:pointer}
 .hrow2{display:grid;grid-template-columns:92px 1fr 40px 74px;align-items:center;gap:6px;font-size:12px;margin:3px 0}.hrow2 b{font-size:12px}.hrow2 span{font-weight:800;text-align:center}.hrow2 small{color:var(--mut)}
 .hbar2{height:12px;background:#eee;border-radius:99px;overflow:hidden}.hbar2 i{display:block;height:100%;border-radius:99px}
@@ -434,7 +435,7 @@ function perm(k, c){ return owner || (!!c && !!meP && meP.role === 'staff' && my
 async function q(p){ const { data, error } = await p; if (error) throw error; return data; }
 function normB(r){ return { id: r.id, cafeId: r.cafe_id, date: r.date, tent: r.tent, start: r.start_m != null ? r.start_m / 60 : r.start_h, end: r.end_m != null ? r.end_m / 60 : r.end_h, name: r.name,
   phone: r.phone || '', people: r.people, note: r.note || '', rate: Number(r.rate), price: Number(r.price), done: r.done,
-  by: r.created_by, at: r.created_at ? new Date(r.created_at).getTime() : 0, outBy: r.out_by || null, outAt: r.out_at ? new Date(r.out_at).getTime() : 0,
+  by: r.created_by, at: r.created_at ? new Date(r.created_at).getTime() : 0, outBy: r.out_by || null, outAt: r.out_at ? new Date(r.out_at).getTime() : 0, doneAt: r.done_at ? new Date(r.done_at).getTime() : 0, doneBy: r.done_by || null,
   paid: !!r.paid, source: r.source || 'staff', payMethod: r.pay_method, paidAmount: Number(r.paid_amount || 0), paidBy: r.paid_by, paidAt: r.paid_at ? new Date(r.paid_at).getTime() : 0 }; }
 const PM = { cash: '💵 كاش', knet: '💳 كي نت' };
 function due(b){ return Math.max(0, Math.round((Number(b.price) - (b.paid ? b.paidAmount : 0)) * 1000) / 1000); }
@@ -1803,9 +1804,37 @@ function dashBody({ from, to, B, logs, dels }){
       + (flags.length > 30 ? `<div class="sub">و ${flags.length - 30} غيرها بالسجل.</div>` : '')
     : '<div class="sub">✅ ما في حذف ولا إلغاء دفع ولا تخفيض أسعار بهالفترة.</div>'}</div>`;
 
-  return kpis + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
+  return kpis + turnReport(list, sel, cafeOf) + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
 }
 
+// 🔄 من زبون لزبون: تأخير الخروج عن وقت الحجز، والوقت اللي تبقى فيه الخيمة فاضية لين يجي الزبون اللي بعده، ومدة الإيجار
+function turnReport(list, sel, cafeOf){
+  const mm = v => { v = Math.round(v); const h = Math.floor(Math.abs(v) / 60), m = Math.abs(v) % 60; return (v < 0 ? '-' : '') + (h ? h + 'س ' : '') + m + 'د'; };
+  const leftAt = b => { const t = b.outAt || b.doneAt; return t ? (t - parse(b.date).getTime()) / 60000 : null; };   // وقت الخروج الفعلي بالدقايق من نص الليل
+  const R = sel.map(c => {
+    const L = list.filter(b => b.cafeId === c.id); let rent = 0, late = [], gaps = [];
+    L.forEach(b => { rent += (bEnd(b, c) - bStart(b, c)) * 60; const x = leftAt(b); if (x !== null) late.push({ b, v: x - bEnd(b, c) * 60 }); });
+    const byT = {}; L.forEach(b => (byT[b.date + ':' + b.tent] = byT[b.date + ':' + b.tent] || []).push(b));
+    Object.values(byT).forEach(arr => { arr.sort((a, b) => bStart(a, c) - bStart(b, c));
+      for (let i = 1; i < arr.length; i++){ const p = arr[i - 1], n = arr[i], pe = leftAt(p) !== null ? Math.min(leftAt(p), bEnd(p, c) * 60 + 600) : bEnd(p, c) * 60;
+        const g = bStart(n, c) * 60 - pe; if (g >= 0 && g < 6 * 60) gaps.push({ p, n, v: g }); } });
+    const avg = a => a.length ? a.reduce((s, x) => s + x.v, 0) / a.length : 0;
+    const lateOnly = late.filter(x => x.v > 2);
+    return { c, n: L.length, rentAvg: L.length ? rent / L.length : 0, lateAvg: avg(late), lateN: lateOnly.length, lateAll: late.length, gapAvg: avg(gaps), gapN: gaps.length,
+      worstLate: lateOnly.sort((a, b) => b.v - a.v).slice(0, 5), worstGap: gaps.sort((a, b) => b.v - a.v).slice(0, 5) };
+  });
+  const cls = (v, a, b) => v >= b ? 'hi' : v >= a ? 'mid' : '';
+  return `<div class="card"><h3>🔄 من زبون لزبون (التأخير)</h3>
+    <div class="sub">⏰ <b>تأخير الخروج</b>: كم يتأخر الزبون أو تسجيل خروجه عن وقت نهاية الحجز. 🔄 <b>بين زبون وزبون</b>: كم تبقى الخيمة فاضية من طلع الزبون لين يبدأ اللي بعده.</div>
+    <table class="ctab"><tr><th>المقهى</th><th>⏱️ متوسط الإيجار</th><th>⏰ متوسط تأخير الخروج</th><th>🔄 متوسط بين زبون وزبون</th></tr>
+    ${R.map(r => `<tr><td><b>${esc(r.c.name)}</b><br><small>${r.n} حجز</small></td><td>${r.n ? mm(r.rentAvg) : '—'}</td>
+      <td class="${cls(r.lateAvg, 10, 20)}">${r.lateAll ? mm(r.lateAvg) + `<br><small>${r.lateN} من ${r.lateAll} تأخروا</small>` : '<small>ما في خروج مسجّل</small>'}</td>
+      <td class="${cls(r.gapAvg, 20, 45)}">${r.gapN ? mm(r.gapAvg) + `<br><small>${r.gapN} مرة</small>` : '—'}</td></tr>`).join('')}</table>
+    ${R.map(r => (r.worstLate.length || r.worstGap.length) ? `<details class="wdet"><summary>🔎 ${esc(r.c.name)}: أكثر الحالات تأخير</summary>
+      ${r.worstLate.length ? `<h4 style="margin:8px 0 4px">⏰ أكثر تأخير بالخروج</h4>` + r.worstLate.map(x => `<div class="crow"><b>خيمة ${x.b.tent} · ${esc(x.b.name)}</b> · تأخر <b>${mm(x.v)}</b><br><small>${esc(x.b.date)} · الحجز لين ${hl(bEnd(x.b, r.c))} · ${x.b.outAt ? 'سجّل الخروج ' + esc(pname(x.b.outBy)) : 'سجّل الخروج ' + esc(pname(x.b.doneBy))} · سجّل الحجز ${esc(pname(x.b.by))}</small></div>`).join('') : ''}
+      ${r.worstGap.length ? `<h4 style="margin:10px 0 4px">🔄 أطول وقت فاضي بين زبون وزبون</h4>` + r.worstGap.map(x => `<div class="crow mv"><b>خيمة ${x.n.tent}</b> · فاضية <b>${mm(x.v)}</b><br><small>${esc(x.n.date)} · ${esc(x.p.name)} طلع ← ${esc(x.n.name)} بدأ ${hl(bStart(x.n, r.c))} (سجّله ${esc(pname(x.n.by))})</small></div>`).join('') : ''}</details>` : '').join('')}
+    <div class="sub" style="margin-top:6px">🟠 برتقالي = متوسط · 🔴 أحمر = تأخير كبير يحتاج متابعة</div></div>`;
+}
 // ⏳ الساعات المهدورة: لكل مقهى كم ساعة خيام ما تأجرت (اليوم لين الحين بس)، وكم دخل ضاع، وأكثر الأوقات فاضية
 function wasteReport(list, sel, days, cafeOf){
   const today = dstr(new Date()), nowH = nowMin() / 60, r1 = v => Math.round(v * 10) / 10;
