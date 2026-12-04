@@ -147,6 +147,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .ctab tr.sel td{background:var(--bkbg)}.udet{margin-top:10px;border-top:2px solid var(--line);padding-top:8px}.udh{font-weight:800}
 .crow.mv{border-color:#2b7de9;background:#e8f1fd}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
+.wtop{margin-top:10px;font-size:13px;line-height:1.9}.wtop span{display:inline-block;background:var(--overbg);color:var(--over);border-radius:8px;padding:0 6px;margin:0 3px;font-weight:700}.wtop small{font-weight:500}
 .cday{margin-top:10px}.cdh{font-weight:800;margin-bottom:4px}.cdh small{color:var(--mut);font-weight:600}
 .crow{border-right:3px solid var(--over);background:var(--overbg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}.crow.rf{border-color:#d69a00;background:#fff6d6}.crow small{color:#555;line-height:1.6}
 .mvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin:8px 0}
@@ -1798,9 +1799,37 @@ function dashBody({ from, to, B, logs, dels }){
       + (flags.length > 30 ? `<div class="sub">و ${flags.length - 30} غيرها بالسجل.</div>` : '')
     : '<div class="sub">✅ ما في حذف ولا إلغاء دفع ولا تخفيض أسعار بهالفترة.</div>'}</div>`;
 
-  return kpis + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
+  return kpis + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
 }
 
+// ⏳ الساعات المهدورة: لكل مقهى كم ساعة خيام ما تأجرت (اليوم لين الحين بس)، وكم دخل ضاع، وأكثر الأوقات فاضية
+function wasteReport(list, sel, days, cafeOf){
+  const today = dstr(new Date()), nowH = nowMin() / 60, r1 = v => Math.round(v * 10) / 10;
+  const rows = sel.map(c => {
+    const C = cfg(c), T = tentsOf(c); let cap = 0, used = 0; const hourFree = {};
+    days.filter(d => d <= today).forEach(d => {
+      const endH = d === today ? Math.min(C.close, Math.max(C.open, nowH)) : C.close;   // اليوم: لين الحين بس
+      cap += T * (endH - C.open);
+      const bs = list.filter(b => b.cafeId === c.id && b.date === d);
+      bs.forEach(b => used += Math.max(0, Math.min(bEnd(b, c), endH) - Math.max(bStart(b, c), C.open)));
+      for (let h = C.open; h < Math.ceil(endH); h++){   // كم خيمة فاضية بكل ساعة
+        const he = Math.min(h + 1, endH); let busyH = 0;
+        bs.forEach(b => busyH += Math.max(0, Math.min(bEnd(b, c), he) - Math.max(bStart(b, c), h)));
+        hourFree[h] = (hourFree[h] || 0) + Math.max(0, T * (he - h) - busyH);
+      }
+    });
+    const waste = Math.max(0, cap - used), top = Object.entries(hourFree).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return { c, cap, used, waste, pct: cap ? Math.round(waste / cap * 100) : 0, lost: waste * Number(C.price), top, T };
+  });
+  const sum = rows.reduce((a, r) => ({ cap: a.cap + r.cap, used: a.used + r.used, waste: a.waste + r.waste, lost: a.lost + r.lost }), { cap: 0, used: 0, waste: 0, lost: 0 });
+  const live = days.includes(today);
+  return `<div class="card"><h3>⏳ الساعات المهدورة (بدون إيجار)</h3>
+    <div class="sub">كل مقهى: كم ساعة خيام راحت فاضية${live ? ' (اليوم محسوب لين الحين)' : ''}، وكم كان ممكن تدخل لو تأجرت.</div>
+    <table class="ctab"><tr><th>المقهى</th><th>⏱️ الإجمالي</th><th>✅ تأجرت</th><th>⏳ مهدورة</th><th>💸 دخل ضايع</th></tr>
+    ${rows.map(r => `<tr><td><b>${esc(r.c.name)}</b><br><small>${r.T} خيمة</small></td><td>${r1(r.cap)}</td><td>${r1(r.used)}</td><td class="${r.pct >= 70 ? 'hi' : ''}">${r1(r.waste)}<br><small>${r.pct}%</small></td><td>${money(Math.round(r.lost * 1000) / 1000)}</td></tr>`).join('')}
+    ${rows.length > 1 ? `<tr class="tot"><td>المجموع</td><td>${r1(sum.cap)}</td><td>${r1(sum.used)}</td><td>${r1(sum.waste)}<br><small>${sum.cap ? Math.round(sum.waste / sum.cap * 100) : 0}%</small></td><td>${money(Math.round(sum.lost * 1000) / 1000)}</td></tr>` : ''}</table>
+    <div class="wtop">${rows.filter(r => r.top.length).map(r => `<div><b>${esc(r.c.name)}</b> · أكثر الأوقات فاضية: ${r.top.map(([h, v]) => `<span>${hl(Number(h))} <small>(${r1(v)} ساعة)</small></span>`).join('')}</div>`).join('')}</div></div>`;
+}
 // 👤 تقرير الموظفين: لكل مستخدم كم حجز سجّل وكم ألغى وكم رجّع فلوس بالفترة المختارة، وتقدر تبحث عن موظف وتشوف تفاصيله
 function staffReport(list, dels, from, to, ids, cafeOf){
   const kd = t => dstr(new Date(new Date(t).getTime() + (new Date().getTimezoneOffset() + 180) * 60000));
