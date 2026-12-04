@@ -148,6 +148,8 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .crow.mv{border-color:#2b7de9;background:#e8f1fd}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
 .ctab td.mid{color:#d97706;font-weight:800}
+.cchart{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:12px;margin:4px 0 10px}
+.clegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;font-weight:700;margin:4px 0}.clegend i{display:inline-block;width:12px;height:4px;border-radius:2px;margin-left:4px;vertical-align:middle}.clegend small{color:var(--mut);font-weight:500}
 .dgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dgrid h4{margin:4px 0}.drk{display:flex;gap:6px;align-items:center;border-radius:10px;padding:6px 8px;margin:4px 0;font-size:13px}
 .drk div{display:flex;flex-direction:column}.drk small{font-size:11px;color:#555}.drk.top{background:var(--bkbg);border:1px solid #bfe6cd}.drk.low{background:var(--overbg);border:1px solid #f3c0c0}
 .ctab tr.lowr td{background:var(--overbg)}
@@ -1839,6 +1841,7 @@ function daysReport(list, sel, days, cafeOf){
     <div class="sub">ترتيب أيام الفترة المختارة حسب المعيار المحدد. متوسط الإيراد اليومي: <b>${money(Math.round(avgRev * 1000) / 1000)}</b></div>
     ${rangeChips}
     <div class="chips" style="margin:2px 0 8px">${[['rev', '💰 الإيراد'], ['n', '📝 عدد الحجوزات'], ['occ', '📈 نسبة الإشغال']].map(([k, t]) => `<button class="chip ${dayMetric === k ? 'on' : ''}" data-dm="${k}">${t}</button>`).join('')}</div>
+    ${cafeDaysChart(list, sel, D, key, cafeOf)}
     <div class="dgrid"><div><h4>⬆️ أعلى الأيام</h4>${sorted.slice(0, 3).map((x, i) => card(x, i, true)).join('')}</div>
       <div><h4>⬇️ أقل الأيام</h4>${sorted.slice(-3).reverse().map((x, i) => card(x, i, false)).join('')}</div></div>
     <h4 style="margin:12px 0 4px">📅 متوسط أيام الأسبوع</h4>
@@ -1846,6 +1849,27 @@ function daysReport(list, sel, days, cafeOf){
     <details class="wdet"><summary>📋 ترتيب جميع الأيام (${R.length})</summary>
       <table class="ctab"><tr><th>#</th><th>اليوم</th><th>💰 الإيراد</th><th>📝 الحجوزات</th><th>📈 الإشغال</th></tr>
       ${sorted.map((x, i) => `<tr class="${i < 3 ? 'sel' : i >= sorted.length - 3 ? 'lowr' : ''}"><td>${i + 1}</td><td><b>${lbl(x)}</b></td><td>${money(Math.round(x.rev * 1000) / 1000)}</td><td>${x.n}</td><td>${Math.round(x.occ)}%</td></tr>`).join('')}</table></details></div>`;
+}
+// 📈 رسم بياني: مقارنة المقاهي يوم بيوم (خط لكل مقهى)
+function cafeDaysChart(list, sel, D, key, cafeOf){
+  const COLS = ['#2b7de9', '#e0457b', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
+  const series = sel.map((c, i) => { const C = cfg(c), cap = tentsOf(c) * (C.close - C.open);
+    return { c, col: COLS[i % COLS.length], v: D.map(d => { const L = list.filter(b => b.cafeId === c.id && b.date === d); let rev = 0, hrs = 0;
+      L.forEach(b => { rev += b.price; hrs += bEnd(b, c) - bStart(b, c); });
+      return key === 'rev' ? rev : key === 'n' ? L.length : (cap ? hrs / cap * 100 : 0); }) }; });
+  const W = 340, H = 190, pl = 34, pr = 8, pt = 10, pb = 34, mx = Math.max(1, ...series.flatMap(s => s.v));
+  const X = i => D.length === 1 ? (pl + W - pr) / 2 : pl + i * (W - pl - pr) / (D.length - 1), Y = v => pt + (H - pt - pb) * (1 - v / mx);
+  const fmtY = v => key === 'occ' ? Math.round(v) + '%' : key === 'rev' ? Math.round(v) : Math.round(v);
+  const grid = [0, .25, .5, .75, 1].map(f => { const v = mx * f, y = Y(v); return `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${pl - 4}" y="${y + 3}" font-size="9" text-anchor="end" fill="#888">${fmtY(v)}</text>`; }).join('');
+  const step = Math.ceil(D.length / 8);
+  const xl = D.map((d, i) => i % step === 0 || i === D.length - 1 ? `<text x="${X(i)}" y="${H - pb + 14}" font-size="9" text-anchor="middle" fill="#888">${Number(d.slice(8))}/${Number(d.slice(5, 7))}</text>` : '').join('');
+  const lines = series.map(s => `<polyline fill="none" stroke="${s.col}" stroke-width="2.5" stroke-linejoin="round" points="${s.v.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`
+    + s.v.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="${D.length > 20 ? 2 : 3}" fill="${s.col}"><title>${esc(s.c.name)} · ${D[i]}: ${fmtY(v)}${key === 'rev' ? ' د.ك' : key === 'n' ? ' حجز' : ''}</title></circle>`).join('')).join('');
+  const tot = s => s.v.reduce((a, b) => a + b, 0), avg = s => tot(s) / (s.v.length || 1);
+  const legend = series.map(s => `<span><i style="background:${s.col}"></i>${esc(s.c.name)} <small>${key === 'rev' ? 'المجموع ' + money(Math.round(tot(s) * 1000) / 1000) : key === 'n' ? 'المجموع ' + tot(s) + ' حجز' : 'المتوسط ' + Math.round(avg(s)) + '%'}</small></span>`).join('');
+  return `<h4 style="margin:8px 0 2px">📈 مقارنة المقاهي يوماً بيوم</h4>
+    <div class="clegend">${legend}</div>
+    <svg viewBox="0 0 ${W} ${H}" class="cchart" dir="ltr">${grid}<line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="#ccc"/>${xl}${lines}</svg>`;
 }
 // 🔄 من زبون لزبون: تأخير الخروج عن وقت الحجز، والوقت اللي تبقى فيه الخيمة فاضية لين يجي الزبون اللي بعده، ومدة الإيجار
 function turnReport(list, sel, cafeOf){
