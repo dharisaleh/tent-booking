@@ -149,6 +149,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
 .ctab td.mid{color:#d97706;font-weight:800}
 .cchart{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:12px;margin:4px 0 10px}
+.cbro{background:#f4efe6;border-radius:10px;padding:6px 10px;font-size:13px;color:var(--mut);margin:2px 0 4px}.cbro.on{color:var(--ink);font-weight:800}.cbar{cursor:pointer}
 .clegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;font-weight:700;margin:4px 0}.clegend i{display:inline-block;width:12px;height:4px;border-radius:2px;margin-left:4px;vertical-align:middle}.clegend small{color:var(--mut);font-weight:500}
 .dgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dgrid h4{margin:4px 0}.drk{display:flex;gap:6px;align-items:center;border-radius:10px;padding:6px 8px;margin:4px 0;font-size:13px}
 .drk div{display:flex;flex-direction:column}.drk small{font-size:11px;color:#555}.drk.top{background:var(--bkbg);border:1px solid #bfe6cd}.drk.low{background:var(--overbg);border:1px solid #f3c0c0}
@@ -1732,6 +1733,8 @@ function drawDash(data){
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { dashRange = b.dataset.r; drawDash(null); loadDash(); });
   el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { dashCafe = b.dataset.c; if (data && !data.error) drawDash(data); });
   const keepPos = () => { const r = $('#staffRep'); return r ? r.getBoundingClientRect().top : null; }, back = top0 => { const r = $('#staffRep'); if (r && top0 != null) window.scrollBy(0, r.getBoundingClientRect().top - top0); };
+  el.querySelectorAll('.cbar').forEach(g => g.onclick = () => { const svg = g.closest('svg'); svg.querySelectorAll('.cb').forEach(r => r.setAttribute('fill', '#2b7de9'));
+      g.querySelector('.cb').setAttribute('fill', '#e0457b'); const ro = el.querySelector('#' + g.dataset.ro); if (ro) { ro.textContent = g.dataset.t; ro.classList.add('on'); } });
   el.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { const y = window.scrollY; dayMetric = b.dataset.dm; drawDash(data); window.scrollTo(0, y); });
   el.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { dashRange = b.dataset.dr; drawDash(null); loadDash(); });
   el.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const y = window.scrollY; turnSort = b.dataset.ts; drawDash(data); window.scrollTo(0, y); });
@@ -1842,6 +1845,7 @@ function daysReport(list, sel, days, cafeOf){
     ${rangeChips}
     <div class="chips" style="margin:2px 0 8px">${[['rev', '💰 الإيراد'], ['n', '📝 عدد الحجوزات'], ['occ', '📈 نسبة الإشغال']].map(([k, t]) => `<button class="chip ${dayMetric === k ? 'on' : ''}" data-dm="${k}">${t}</button>`).join('')}</div>
     ${cafeDaysChart(list, sel, D, key, cafeOf)}
+    ${cafeBarsChart(list, sel, D, key)}
     <div class="dgrid"><div><h4>⬆️ أعلى الأيام</h4>${sorted.slice(0, 3).map((x, i) => card(x, i, true)).join('')}</div>
       <div><h4>⬇️ أقل الأيام</h4>${sorted.slice(-3).reverse().map((x, i) => card(x, i, false)).join('')}</div></div>
     <h4 style="margin:12px 0 4px">📅 متوسط أيام الأسبوع</h4>
@@ -1849,6 +1853,30 @@ function daysReport(list, sel, days, cafeOf){
     <details class="wdet"><summary>📋 ترتيب جميع الأيام (${R.length})</summary>
       <table class="ctab"><tr><th>#</th><th>اليوم</th><th>💰 الإيراد</th><th>📝 الحجوزات</th><th>📈 الإشغال</th></tr>
       ${sorted.map((x, i) => `<tr class="${i < 3 ? 'sel' : i >= sorted.length - 3 ? 'lowr' : ''}"><td>${i + 1}</td><td><b>${lbl(x)}</b></td><td>${money(Math.round(x.rev * 1000) / 1000)}</td><td>${x.n}</td><td>${Math.round(x.occ)}%</td></tr>`).join('')}</table></details></div>`;
+}
+// 📊 رسم أعمدة لكل مقهى لحاله: اضغط على العمود يطلع رقم اليوم
+function cafeBarsChart(list, sel, D, key){
+  const unit = key === 'rev' ? ' د.ك' : key === 'n' ? ' حجز' : '%';
+  const val = v => key === 'rev' ? money(Math.round(v * 1000) / 1000) : key === 'n' ? v + ' حجز' : Math.round(v) + '%';
+  return `<h4 style="margin:12px 0 2px">📊 كل مقهى لحاله</h4>` + sel.map((c, ci) => {
+    const C = cfg(c), cap = tentsOf(c) * (C.close - C.open);
+    const v = D.map(d => { const L = list.filter(b => b.cafeId === c.id && b.date === d); let rev = 0, hrs = 0;
+      L.forEach(b => { rev += b.price; hrs += bEnd(b, c) - bStart(b, c); });
+      return key === 'rev' ? rev : key === 'n' ? L.length : (cap ? hrs / cap * 100 : 0); });
+    const W = 340, H = 170, pl = 34, pr = 8, pt = 10, pb = 30, mx = Math.max(1, ...v), n = D.length;
+    const bw = (W - pl - pr) / n, Y = x => pt + (H - pt - pb) * (1 - x / mx);
+    const grid = [0, .5, 1].map(f => { const y = Y(mx * f); return `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${pl - 4}" y="${y + 3}" font-size="9" text-anchor="end" fill="#888">${Math.round(mx * f)}</text>`; }).join('');
+    const step = Math.ceil(n / 8);
+    const bars = v.map((x, i) => { const bx = pl + i * bw, w = Math.max(2, bw * .7), y = Y(x), lab = `${Number(D[i].slice(8))}/${Number(D[i].slice(5, 7))}`;
+      return `<g class="cbar" data-ro="cbro${ci}" data-t="يوم ${lab}: ${esc(val(x))}">
+        <rect x="${bx}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent"/>
+        <rect class="cb" x="${bx + (bw - w) / 2}" y="${y}" width="${w}" height="${Math.max(0, H - pb - y)}" rx="2" fill="#2b7de9"/></g>`
+        + (i % step === 0 || i === n - 1 ? `<text x="${bx + bw / 2}" y="${H - pb + 13}" font-size="9" text-anchor="middle" fill="#888">${lab}</text>` : ''); }).join('');
+    const tot = v.reduce((a, b) => a + b, 0);
+    return `<div style="margin:10px 0 4px;display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(c.name)}</b><small style="color:var(--mut)">${key === 'occ' ? 'المتوسط ' + Math.round(tot / (n || 1)) + '%' : 'المجموع ' + val(tot)}</small></div>
+      <div id="cbro${ci}" class="cbro">👆 اضغط على أي عمود</div>
+      <svg viewBox="0 0 ${W} ${H}" class="cchart" dir="ltr">${grid}<line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="#ccc"/>${bars}</svg>`;
+  }).join('');
 }
 // 📈 رسم بياني: مقارنة المقاهي يوم بيوم (خط لكل مقهى)
 function cafeDaysChart(list, sel, D, key, cafeOf){
