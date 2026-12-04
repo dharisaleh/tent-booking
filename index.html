@@ -1809,7 +1809,7 @@ function dashBody({ from, to, B, logs, dels }){
 
 // 🔄 من زبون لزبون: تأخير الخروج عن وقت الحجز، والوقت اللي تبقى فيه الخيمة فاضية لين يجي الزبون اللي بعده، ومدة الإيجار
 function turnReport(list, sel, cafeOf){
-  const mm = v => { v = Math.round(v); const h = Math.floor(Math.abs(v) / 60), m = Math.abs(v) % 60; return (v < 0 ? '-' : '') + (h ? h + 'س ' : '') + m + 'د'; };
+  const mm = v => { v = Math.round(v); const h = Math.floor(Math.abs(v) / 60), m = Math.abs(v) % 60; return (v < 0 ? '-' : '') + (h ? h + ' ساعة ' : '') + m + ' دقيقة'; };
   const leftAt = b => { const t = b.outAt || b.doneAt; return t ? (t - parse(b.date).getTime()) / 60000 : null; };   // وقت الخروج الفعلي بالدقايق من نص الليل
   const R = sel.map(c => {
     const L = list.filter(b => b.cafeId === c.id); let rent = 0, late = [], gaps = [];
@@ -1824,16 +1824,23 @@ function turnReport(list, sel, cafeOf){
       worstLate: lateOnly.sort((a, b) => b.v - a.v).slice(0, 5), worstGap: gaps.sort((a, b) => b.v - a.v).slice(0, 5) };
   });
   const cls = (v, a, b) => v >= b ? 'hi' : v >= a ? 'mid' : '';
-  return `<div class="card"><h3>🔄 من زبون لزبون (التأخير)</h3>
-    <div class="sub">⏰ <b>تأخير الخروج</b>: كم يتأخر الزبون أو تسجيل خروجه عن وقت نهاية الحجز. 🔄 <b>بين زبون وزبون</b>: كم تبقى الخيمة فاضية من طلع الزبون لين يبدأ اللي بعده.</div>
-    <table class="ctab"><tr><th>المقهى</th><th>⏱️ متوسط الإيجار</th><th>⏰ متوسط تأخير الخروج</th><th>🔄 متوسط بين زبون وزبون</th></tr>
+  // المعدل العام لكل المقاهي المختارة (موزون بعدد الحالات)
+  const gN = R.reduce((s, r) => s + r.gapN, 0), gAvg = gN ? R.reduce((s, r) => s + r.gapAvg * r.gapN, 0) / gN : 0;
+  const lN = R.reduce((s, r) => s + r.lateAll, 0), lAvg = lN ? R.reduce((s, r) => s + r.lateAvg * r.lateAll, 0) / lN : 0;
+  return `<div class="card"><h3>🔄 تقرير الفترة بين العملاء (التأخير)</h3>
+    <div class="kpis" style="margin:6px 0 10px">
+      <div class="kpi ${gAvg >= 45 ? 'r' : gAvg >= 20 ? 'y' : 'g'}"><small>🔄 معدل التأخير بين العميل والعميل التالي</small><b>${gN ? mm(gAvg) : '—'}</b><i>${gN ? 'محسوب من ' + gN + ' حالة' : 'لا توجد بيانات كافية'}</i></div>
+      <div class="kpi ${lAvg >= 20 ? 'r' : lAvg >= 10 ? 'y' : 'g'}"><small>⏰ معدل التأخير في تسجيل الخروج</small><b>${lN ? mm(lAvg) : '—'}</b><i>${lN ? 'محسوب من ' + lN + ' حالة' : 'لا توجد بيانات كافية'}</i></div>
+    </div>
+    <div class="sub"><b>الفترة بين العملاء:</b> المدة التي تبقى فيها الخيمة شاغرة من خروج العميل حتى بدء حجز العميل التالي على الخيمة نفسها.<br><b>تأخير تسجيل الخروج:</b> الفرق بين وقت انتهاء الحجز ووقت تسجيل خروج العميل.</div>
+    <table class="ctab"><tr><th>المقهى</th><th>⏱️ متوسط مدة الإيجار</th><th>⏰ متوسط تأخير الخروج</th><th>🔄 متوسط الفترة بين العملاء</th></tr>
     ${R.map(r => `<tr><td><b>${esc(r.c.name)}</b><br><small>${r.n} حجز</small></td><td>${r.n ? mm(r.rentAvg) : '—'}</td>
-      <td class="${cls(r.lateAvg, 10, 20)}">${r.lateAll ? mm(r.lateAvg) + `<br><small>${r.lateN} من ${r.lateAll} تأخروا</small>` : '<small>ما في خروج مسجّل</small>'}</td>
-      <td class="${cls(r.gapAvg, 20, 45)}">${r.gapN ? mm(r.gapAvg) + `<br><small>${r.gapN} مرة</small>` : '—'}</td></tr>`).join('')}</table>
-    ${R.map(r => (r.worstLate.length || r.worstGap.length) ? `<details class="wdet"><summary>🔎 ${esc(r.c.name)}: أكثر الحالات تأخير</summary>
-      ${r.worstLate.length ? `<h4 style="margin:8px 0 4px">⏰ أكثر تأخير بالخروج</h4>` + r.worstLate.map(x => `<div class="crow"><b>خيمة ${x.b.tent} · ${esc(x.b.name)}</b> · تأخر <b>${mm(x.v)}</b><br><small>${esc(x.b.date)} · الحجز لين ${hl(bEnd(x.b, r.c))} · ${x.b.outAt ? 'سجّل الخروج ' + esc(pname(x.b.outBy)) : 'سجّل الخروج ' + esc(pname(x.b.doneBy))} · سجّل الحجز ${esc(pname(x.b.by))}</small></div>`).join('') : ''}
-      ${r.worstGap.length ? `<h4 style="margin:10px 0 4px">🔄 أطول وقت فاضي بين زبون وزبون</h4>` + r.worstGap.map(x => `<div class="crow mv"><b>خيمة ${x.n.tent}</b> · فاضية <b>${mm(x.v)}</b><br><small>${esc(x.n.date)} · ${esc(x.p.name)} طلع ← ${esc(x.n.name)} بدأ ${hl(bStart(x.n, r.c))} (سجّله ${esc(pname(x.n.by))})</small></div>`).join('') : ''}</details>` : '').join('')}
-    <div class="sub" style="margin-top:6px">🟠 برتقالي = متوسط · 🔴 أحمر = تأخير كبير يحتاج متابعة</div></div>`;
+      <td class="${cls(r.lateAvg, 10, 20)}">${r.lateAll ? mm(r.lateAvg) + `<br><small>${r.lateN} من أصل ${r.lateAll} حالة متأخرة</small>` : '<small>لا يوجد خروج مسجّل</small>'}</td>
+      <td class="${cls(r.gapAvg, 20, 45)}">${r.gapN ? mm(r.gapAvg) + `<br><small>${r.gapN} حالة</small>` : '—'}</td></tr>`).join('')}</table>
+    ${R.map(r => (r.worstLate.length || r.worstGap.length) ? `<details class="wdet"><summary>🔎 ${esc(r.c.name)}: الحالات الأعلى تأخيراً</summary>
+      ${r.worstLate.length ? `<h4 style="margin:8px 0 4px">⏰ أعلى حالات التأخير في الخروج</h4>` + r.worstLate.map(x => `<div class="crow"><b>خيمة ${x.b.tent} · ${esc(x.b.name)}</b> · مدة التأخير <b>${mm(x.v)}</b><br><small>${esc(x.b.date)} · انتهاء الحجز ${hl(bEnd(x.b, r.c))} · سجّل الخروج: ${esc(pname(x.b.outAt ? x.b.outBy : x.b.doneBy))} · سجّل الحجز: ${esc(pname(x.b.by))}</small></div>`).join('') : ''}
+      ${r.worstGap.length ? `<h4 style="margin:10px 0 4px">🔄 أطول فترات الشغور بين العملاء</h4>` + r.worstGap.map(x => `<div class="crow mv"><b>خيمة ${x.n.tent}</b> · مدة الشغور <b>${mm(x.v)}</b><br><small>${esc(x.n.date)} · خروج العميل: ${esc(x.p.name)} ← بدء حجز العميل التالي: ${esc(x.n.name)} الساعة ${hl(bStart(x.n, r.c))} (سجّله: ${esc(pname(x.n.by))})</small></div>`).join('') : ''}</details>` : '').join('')}
+    <div class="sub" style="margin-top:6px">🟠 البرتقالي: تأخير متوسط · 🔴 الأحمر: تأخير مرتفع يستدعي المتابعة</div></div>`;
 }
 // ⏳ الساعات المهدورة: لكل مقهى كم ساعة خيام ما تأجرت (اليوم لين الحين بس)، وكم دخل ضاع، وأكثر الأوقات فاضية
 function wasteReport(list, sel, days, cafeOf){
@@ -1858,12 +1865,12 @@ function wasteReport(list, sel, days, cafeOf){
   });
   const sum = rows.reduce((a, r) => ({ cap: a.cap + r.cap, used: a.used + r.used, waste: a.waste + r.waste, lost: a.lost + r.lost }), { cap: 0, used: 0, waste: 0, lost: 0 });
   const live = days.includes(today);
-  return `<div class="card"><h3>⏳ الساعات المهدورة (بدون إيجار)</h3>
-    <div class="sub">كل مقهى: كم ساعة خيام راحت فاضية${live ? ' (اليوم محسوب لين الحين)' : ''}، وكم كان ممكن تدخل لو تأجرت.</div>
-    <table class="ctab"><tr><th>المقهى</th><th>⏱️ الإجمالي</th><th>✅ تأجرت</th><th>⏳ مهدورة</th><th>💸 دخل ضايع</th></tr>
+  return `<div class="card"><h3>⏳ تقرير الساعات غير المستغلة</h3>
+    <div class="sub">عدد ساعات الخيام التي لم تُؤجَّر في كل مقهى${live ? ' (يُحتسب اليوم الحالي حتى هذه اللحظة)' : ''}، والإيراد الفائت المقدَّر.</div>
+    <table class="ctab"><tr><th>المقهى</th><th>⏱️ إجمالي الساعات</th><th>✅ المؤجَّرة</th><th>⏳ غير المستغلة</th><th>💸 الإيراد الفائت</th></tr>
     ${rows.map(r => `<tr><td><b>${esc(r.c.name)}</b><br><small>${r.T} خيمة</small></td><td>${r1(r.cap)}</td><td>${r1(r.used)}</td><td class="${r.pct >= 70 ? 'hi' : ''}">${r1(r.waste)}<br><small>${r.pct}%</small></td><td>${money(Math.round(r.lost * 1000) / 1000)}</td></tr>`).join('')}
-    ${rows.length > 1 ? `<tr class="tot"><td>المجموع</td><td>${r1(sum.cap)}</td><td>${r1(sum.used)}</td><td>${r1(sum.waste)}<br><small>${sum.cap ? Math.round(sum.waste / sum.cap * 100) : 0}%</small></td><td>${money(Math.round(sum.lost * 1000) / 1000)}</td></tr>` : ''}</table>
-    <div class="wtop">${rows.filter(r => r.top.length).map(r => `<div><b>${esc(r.c.name)}</b> · أكثر الأوقات فاضية: ${r.top.map(([h, v]) => `<span>${hl(Number(h))} <small>(${r1(v)} ساعة)</small></span>`).join('')}</div>`).join('')}</div>
+    ${rows.length > 1 ? `<tr class="tot"><td>الإجمالي</td><td>${r1(sum.cap)}</td><td>${r1(sum.used)}</td><td>${r1(sum.waste)}<br><small>${sum.cap ? Math.round(sum.waste / sum.cap * 100) : 0}%</small></td><td>${money(Math.round(sum.lost * 1000) / 1000)}</td></tr>` : ''}</table>
+    <div class="wtop">${rows.filter(r => r.top.length).map(r => `<div><b>${esc(r.c.name)}</b> · الأوقات الأقل إشغالاً: ${r.top.map(([h, v]) => `<span>${hl(Number(h))} <small>(${r1(v)} ساعة)</small></span>`).join('')}</div>`).join('')}</div>
     ${rows.filter(r => Object.keys(r.hourCap).length).map(r => wasteHours(r, days)).join('')}</div>`;
 }
 // كل ساعة: كم إشغالها وكم مهدور، ولو الفترة أكثر من يوم: جدول أيام الأسبوع × الساعات
@@ -1871,16 +1878,16 @@ function wasteHours(r, days){
   const hrs = Object.keys(r.hourCap).map(Number).sort((a, b) => a - b), r1 = v => Math.round(v * 10) / 10;
   const col = p => p >= 70 ? '#1fa463' : p >= 40 ? '#e0b100' : p >= 15 ? '#f08a24' : '#d64545';   // إشغال عالي أخضر ← قليل أحمر
   const bars = hrs.map(h => { const cp = r.hourCap[h], fr = r.hourFree[h] || 0, occ = cp ? Math.round((cp - fr) / cp * 100) : 0;
-    return `<div class="hrow2"><b>${hl(h)}–${hl(h + 1)}</b><div class="hbar2"><i style="width:${Math.max(occ, 1)}%;background:${col(occ)}"></i></div><span>${occ}%</span><small>${r1(fr)} مهدورة</small></div>`; }).join('');
+    return `<div class="hrow2"><b>${hl(h)}–${hl(h + 1)}</b><div class="hbar2"><i style="width:${Math.max(occ, 1)}%;background:${col(occ)}"></i></div><span>${occ}%</span><small>${r1(fr)} غير مستغلة</small></div>`; }).join('');
   const WD = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const wds = [...new Set(days.filter(d => d <= dstr(new Date())).map(d => parse(d).getDay()))].sort((a, b) => ((a + 1) % 7) - ((b + 1) % 7));   // من السبت
   const heat = wds.length > 1 ? `<div class="heatw"><table class="heat"><tr><th></th>${hrs.map(h => `<th>${hl(h).replace(/[صمظ]$/, '')}</th>`).join('')}</tr>
     ${wds.map(w => `<tr><th>${WD[w]}</th>${hrs.map(h => { const x = r.wk[w + ':' + h]; if (!x || !x.c) return '<td></td>'; const occ = Math.round((x.c - x.f) / x.c * 100);
       return `<td style="background:${col(occ)}" title="${WD[w]} ${hl(h)}: إشغال ${occ}%">${occ}</td>`; }).join('')}</tr>`).join('')}</table></div>
-    <div class="sub" style="margin-top:4px">الرقم = نسبة الإشغال % · 🟥 أحمر = أغلب الخيام فاضية (هني الخلل) · 🟩 أخضر = زحمة</div>` : '';
-  return `<details class="wdet" ${r === undefined ? '' : 'open'}><summary>🕒 ${esc(r.c.name)}: كل ساعة كم تأجرت</summary>
-    <div class="sub" style="margin:4px 0 6px">النسبة = كم من الخيام انحجزت بهالساعة. الأحمر يعني الساعة ضعيفة وتحتاج عرض أو تسويق.</div>${bars}
-    ${heat ? `<h4 style="margin:12px 0 4px">📅 حسب يوم الأسبوع</h4>${heat}` : ''}</details>`;
+    <div class="sub" style="margin-top:4px">الرقم يمثل نسبة الإشغال % · 🟥 الأحمر: إشغال منخفض (موضع الخلل) · 🟩 الأخضر: إشغال مرتفع</div>` : '';
+  return `<details class="wdet" ${r === undefined ? '' : 'open'}><summary>🕒 ${esc(r.c.name)}: نسبة الإشغال لكل ساعة</summary>
+    <div class="sub" style="margin:4px 0 6px">النسبة تمثل حصة الخيام المؤجَّرة في كل ساعة. اللون الأحمر يشير إلى ساعة ضعيفة تستدعي عرضاً أو تسويقاً.</div>${bars}
+    ${heat ? `<h4 style="margin:12px 0 4px">📅 نسبة الإشغال حسب أيام الأسبوع</h4>${heat}` : ''}</details>`;
 }
 // 👤 تقرير الموظفين: لكل مستخدم كم حجز سجّل وكم ألغى وكم رجّع فلوس بالفترة المختارة، وتقدر تبحث عن موظف وتشوف تفاصيله
 function staffReport(list, dels, from, to, ids, cafeOf){
@@ -1896,9 +1903,9 @@ function staffReport(list, dels, from, to, ids, cafeOf){
   let rows = Object.values(S).sort((a, b) => b.n - a.n || b.c - a.c);
   const qy = dashUq.trim();
   if (qy) rows = rows.filter(u => nm(u.id).includes(qy) || ((people[u.id] || {}).username || '').includes(qy.toLowerCase()));
-  const tab = rows.length ? `<table class="ctab"><tr><th>المستخدم</th><th>📝 حجوزات</th><th>💰 قيمتها</th><th>🗑️ إلغاء</th><th>🔀 تبديل</th><th>↩️ إرجاع</th><th></th></tr>`
+  const tab = rows.length ? `<table class="ctab"><tr><th>المستخدم</th><th>📝 الحجوزات</th><th>💰 القيمة</th><th>🗑️ الإلغاء</th><th>🔀 التبديل</th><th>↩️ الاسترداد</th><th></th></tr>`
     + rows.map(u => `<tr class="${dashUser === u.id ? 'sel' : ''}"><td><b>${esc(nm(u.id))}</b></td><td>${u.n || '—'}</td><td>${u.v ? r3(u.v) : '—'}</td><td class="${u.c >= 5 ? 'hi' : ''}">${u.c ? u.c + '<br><small>' + r3(u.cv) + '</small>' : '—'}</td><td class="${u.m >= 5 ? 'hi' : ''}">${u.m || '—'}</td><td class="${u.r >= 5 ? 'hi' : ''}">${u.r ? u.r + '<br><small>' + r3(u.rv) + '</small>' : '—'}</td><td><button class="mini" data-su="${esc(u.id)}">${dashUser === u.id ? 'إخفاء' : 'التفاصيل'}</button></td></tr>`).join('') + '</table>'
-    : `<div class="sub">${qy ? 'ما لقيت مستخدم بهالاسم بهالفترة.' : 'ما في حجوزات بهالفترة.'}</div>`;
+    : `<div class="sub">${qy ? 'لا يوجد مستخدم بهذا الاسم خلال الفترة.' : 'لا توجد حجوزات خلال الفترة.'}</div>`;
   // تفاصيل الموظف المختار: حجوزاته + إلغاءاته + إرجاعاته
   let det = '';
   if (dashUser !== '' && S[dashUser] && rows.some(u => u.id === dashUser)){
@@ -1913,13 +1920,13 @@ function staffReport(list, dels, from, to, ids, cafeOf){
     ev.sort((a, b) => b.t - a.t);
     const fl = dashUf || 'all', evs = ev.filter(e => fl === 'all' || e.k === fl);
     det = `<div class="udet"><div class="udh">👤 ${esc(nm(id))}
-      <span class="chips" style="margin:6px 0 0">${[['all', 'الكل'], ['b', '📝 الحجوزات'], ['c', '🗑️ الإلغاءات'], ['m', '🔀 التبديل'], ['r', '↩️ الإرجاع']].map(([k, t]) => `<button class="chip ${fl === k ? 'on' : ''}" data-uf="${k}">${t}</button>`).join('')}</span></div>
+      <span class="chips" style="margin:6px 0 0">${[['all', 'الكل'], ['b', '📝 الحجوزات'], ['c', '🗑️ الإلغاءات'], ['m', '🔀 التبديل'], ['r', '↩️ الاسترداد']].map(([k, t]) => `<button class="chip ${fl === k ? 'on' : ''}" data-uf="${k}">${t}</button>`).join('')}</span></div>
       ${evs.length ? evs.map(e => { const tm = e.t ? new Date(e.t).toLocaleString('ar-KW-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-        return `<div class="crow ${e.k === 'b' ? 'bk' : e.k === 'r' ? 'rf' : e.k === 'm' ? 'mv' : ''}"><div class="crt">${e.html}</div><small style="color:var(--mut)">🕒 ${tm}</small></div>`; }).join('') : '<div class="sub">ما في شي بهالفترة.</div>'}</div>`;
+        return `<div class="crow ${e.k === 'b' ? 'bk' : e.k === 'r' ? 'rf' : e.k === 'm' ? 'mv' : ''}"><div class="crt">${e.html}</div><small style="color:var(--mut)">🕒 ${tm}</small></div>`; }).join('') : '<div class="sub">لا توجد عمليات خلال الفترة.</div>'}</div>`;
   }
-  return `<div class="card" id="staffRep"><h3>👤 تقرير الموظفين</h3>
-    <div class="sub">كل مستخدم: كم حجز سجّل وكم ألغى وكم بدّل خيمة وكم رجّع فلوس (${esc(DR[dashRange] || '')}). غيّر الفترة من فوق.</div>
-    <input class="f" id="uq" placeholder="🔎 ابحث باسم الموظف…" value="${esc(dashUq)}" style="margin:6px 0">
+  return `<div class="card" id="staffRep"><h3>👤 تقرير أداء الموظفين</h3>
+    <div class="sub">عدد الحجوزات والإلغاءات وعمليات التبديل والاسترداد لكل مستخدم خلال الفترة (${esc(DR[dashRange] || '')}). يمكن تغيير الفترة من الأعلى.</div>
+    <input class="f" id="uq" placeholder="🔎 البحث باسم الموظف…" value="${esc(dashUq)}" style="margin:6px 0">
     ${tab}${det}</div>`;
 }
 let dashUf = 'all';
