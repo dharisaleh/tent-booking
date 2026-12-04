@@ -148,6 +148,9 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .crow.mv{border-color:#2b7de9;background:#e8f1fd}
 .crow.bk{border-color:var(--bk);background:var(--bkbg)}
 .ctab td.mid{color:#d97706;font-weight:800}
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dgrid h4{margin:4px 0}.drk{display:flex;gap:6px;align-items:center;border-radius:10px;padding:6px 8px;margin:4px 0;font-size:13px}
+.drk div{display:flex;flex-direction:column}.drk small{font-size:11px;color:#555}.drk.top{background:var(--bkbg);border:1px solid #bfe6cd}.drk.low{background:var(--overbg);border:1px solid #f3c0c0}
+.ctab tr.lowr td{background:var(--overbg)}
 .ttw{overflow-x:auto;max-height:480px;overflow-y:auto;border:1px solid var(--line);border-radius:10px}.tt{font-size:12px;width:100%;margin:0}.tt b.hi{color:var(--over)}.tt b.mid{color:#d97706}.tt b.okc{color:var(--bk)}.tt td,.tt th{padding:6px 3px}.tt th{position:sticky;top:0;background:#fff;z-index:1}.tt td small{color:var(--mut);font-size:11px}.nore{color:var(--over);font-weight:800;font-size:12px}
 .wdet{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}.wdet summary{font-weight:800;cursor:pointer}
 .hrow2{display:grid;grid-template-columns:92px 1fr 40px 74px;align-items:center;gap:6px;font-size:12px;margin:3px 0}.hrow2 b{font-size:12px}.hrow2 span{font-weight:800;text-align:center}.hrow2 small{color:var(--mut)}
@@ -1727,6 +1730,8 @@ function drawDash(data){
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { dashRange = b.dataset.r; drawDash(null); loadDash(); });
   el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { dashCafe = b.dataset.c; if (data && !data.error) drawDash(data); });
   const keepPos = () => { const r = $('#staffRep'); return r ? r.getBoundingClientRect().top : null; }, back = top0 => { const r = $('#staffRep'); if (r && top0 != null) window.scrollBy(0, r.getBoundingClientRect().top - top0); };
+  el.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { const y = window.scrollY; dayMetric = b.dataset.dm; drawDash(data); window.scrollTo(0, y); });
+  el.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { dashRange = b.dataset.dr; drawDash(null); loadDash(); });
   el.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const y = window.scrollY; turnSort = b.dataset.ts; drawDash(data); window.scrollTo(0, y); });
   el.querySelectorAll('[data-su]').forEach(b => b.onclick = () => { const t0 = keepPos(); dashUser = dashUser === b.dataset.su ? '' : b.dataset.su; dashUf = 'all'; drawDash(data); back(t0); });
   el.querySelectorAll('[data-uf]').forEach(b => b.onclick = () => { const t0 = keepPos(); dashUf = b.dataset.uf; drawDash(data); back(t0); });
@@ -1806,9 +1811,42 @@ function dashBody({ from, to, B, logs, dels }){
       + (flags.length > 30 ? `<div class="sub">و ${flags.length - 30} غيرها بالسجل.</div>` : '')
     : '<div class="sub">✅ ما في حذف ولا إلغاء دفع ولا تخفيض أسعار بهالفترة.</div>'}</div>`;
 
-  return kpis + turnReport(list, sel, cafeOf) + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
+  return kpis + daysReport(list, sel, days, cafeOf) + turnReport(list, sel, cafeOf) + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
 }
 
+// 🏆 أعلى وأقل الأيام: ترتيب أيام الفترة حسب الإيراد أو الحجوزات أو الإشغال، مع متوسط كل يوم من أيام الأسبوع
+let dayMetric = 'rev';
+function daysReport(list, sel, days, cafeOf){
+  const today = dstr(new Date()), WD = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const rangeChips = `<div class="chips" style="margin:6px 0">${[['d7', '📅 الأسبوع'], ['month', '🗓️ هذا الشهر'], ['last', '🗓️ الشهر الماضي']].map(([k, t]) => `<button class="chip ${dashRange === k ? 'on' : ''}" data-dr="${k}">${t}</button>`).join('')}</div>`;
+  const D = days.filter(d => d <= today);
+  if (D.length < 2) return `<div class="card"><h3>🏆 تقرير أعلى الأيام وأقلها</h3><div class="sub">اختر فترة أسبوع أو شهر لعرض المقارنة بين الأيام.</div>${rangeChips}</div>`;
+  const cap1 = sel.reduce((s, c) => { const C = cfg(c); return s + tentsOf(c) * (C.close - C.open); }, 0);
+  const R = D.map(d => { const L = list.filter(b => b.date === d); let rev = 0, hrs = 0;
+    L.forEach(b => { const c = cafeOf(b.cafeId); rev += b.price; hrs += bEnd(b, c) - bStart(b, c); });
+    return { d, wd: parse(d).getDay(), rev, n: L.length, hrs, occ: cap1 ? hrs / cap1 * 100 : 0 }; });
+  const key = { rev: 'rev', n: 'n', occ: 'occ' }[dayMetric] || 'rev';
+  const fmt = x => key === 'rev' ? money(Math.round(x.rev * 1000) / 1000) : key === 'n' ? x.n + ' حجز' : Math.round(x.occ) + '%';
+  const sorted = R.slice().sort((a, b) => b[key] - a[key]), mx = Math.max(...R.map(x => x[key]), 0.0001);
+  const lbl = x => `${WD[x.wd]} ${Number(x.d.slice(8))}/${Number(x.d.slice(5, 7))}`;
+  const card = (x, i, top) => `<div class="drk ${top ? 'top' : 'low'}"><b>${top ? ['🥇', '🥈', '🥉'][i] : ['🔻', '🔻', '🔻'][i]}</b><div><b>${lbl(x)}</b><small>${money(Math.round(x.rev * 1000) / 1000)} · ${x.n} حجز · إشغال ${Math.round(x.occ)}%</small></div></div>`;
+  const avgRev = R.reduce((s, x) => s + x.rev, 0) / R.length;
+  // متوسط كل يوم من أيام الأسبوع
+  const W = {}; R.forEach(x => { const w = W[x.wd] = W[x.wd] || { n: 0, rev: 0, cnt: 0, occ: 0 }; w.n++; w.rev += x.rev; w.cnt += x.n; w.occ += x.occ; });
+  const wl = Object.entries(W).map(([wd, w]) => ({ wd: Number(wd), rev: w.rev / w.n, n: w.cnt / w.n, occ: w.occ / w.n })).sort((a, b) => b[key] - a[key]);
+  const wmx = Math.max(...wl.map(x => x[key]), 0.0001);
+  return `<div class="card"><h3>🏆 تقرير أعلى الأيام وأقلها</h3>
+    <div class="sub">ترتيب أيام الفترة المختارة حسب المعيار المحدد. متوسط الإيراد اليومي: <b>${money(Math.round(avgRev * 1000) / 1000)}</b></div>
+    ${rangeChips}
+    <div class="chips" style="margin:2px 0 8px">${[['rev', '💰 الإيراد'], ['n', '📝 عدد الحجوزات'], ['occ', '📈 نسبة الإشغال']].map(([k, t]) => `<button class="chip ${dayMetric === k ? 'on' : ''}" data-dm="${k}">${t}</button>`).join('')}</div>
+    <div class="dgrid"><div><h4>⬆️ أعلى الأيام</h4>${sorted.slice(0, 3).map((x, i) => card(x, i, true)).join('')}</div>
+      <div><h4>⬇️ أقل الأيام</h4>${sorted.slice(-3).reverse().map((x, i) => card(x, i, false)).join('')}</div></div>
+    <h4 style="margin:12px 0 4px">📅 متوسط أيام الأسبوع</h4>
+    ${wl.map(x => `<div class="hrow2"><b>${WD[x.wd]}</b><div class="hbar2"><i style="width:${Math.max(2, x[key] / wmx * 100)}%;background:var(--bk)"></i></div><span>${fmt(x)}</span><small></small></div>`).join('')}
+    <details class="wdet"><summary>📋 ترتيب جميع الأيام (${R.length})</summary>
+      <table class="ctab"><tr><th>#</th><th>اليوم</th><th>💰 الإيراد</th><th>📝 الحجوزات</th><th>📈 الإشغال</th></tr>
+      ${sorted.map((x, i) => `<tr class="${i < 3 ? 'sel' : i >= sorted.length - 3 ? 'lowr' : ''}"><td>${i + 1}</td><td><b>${lbl(x)}</b></td><td>${money(Math.round(x.rev * 1000) / 1000)}</td><td>${x.n}</td><td>${Math.round(x.occ)}%</td></tr>`).join('')}</table></details></div>`;
+}
 // 🔄 من زبون لزبون: تأخير الخروج عن وقت الحجز، والوقت اللي تبقى فيه الخيمة فاضية لين يجي الزبون اللي بعده، ومدة الإيجار
 function turnReport(list, sel, cafeOf){
   const mm = v => { v = Math.round(v); const h = Math.floor(Math.abs(v) / 60), m = Math.abs(v) % 60; return (v < 0 ? '-' : '') + (h ? h + ' ساعة ' : '') + m + ' دقيقة'; };
