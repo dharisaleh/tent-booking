@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
     const { data } = await admin.from("cafes").select("id").in("id", ids);
     return (data || []).map((r: any) => r.id);
   };
-  const extras = (ok: boolean) => ({ can_move: ok && !!body.can_move, can_cancel: ok && !!body.can_cancel, can_refund: ok && !!body.can_refund });
+  const extras = (ok: boolean) => ({ can_move: ok && !!body.can_move, can_cancel: ok && !!body.can_cancel, can_refund: ok && !!body.can_refund, can_block: ok && !!body.can_block });
 
   if (action === "create") {
     const username = cleanUser(body.username), display_name = cleanName(body.display_name) || username;
@@ -123,13 +123,13 @@ Deno.serve(async (req) => {
       if (body.see_all !== undefined) patch.see_all = !!body.see_all;
       if (patch.cafe_id === null){ patch.can_book = false; patch.see_all = true; }
       if (body.role === "board" || body.role === "staff") patch.role = body.role;
-      for (const k of ["can_move", "can_cancel", "can_refund", "can_checkout"]) if (body[k] !== undefined) patch[k] = !!body[k];
+      for (const k of ["can_move", "can_cancel", "can_refund", "can_block", "can_checkout"]) if (body[k] !== undefined) patch[k] = !!body[k];
       if (body.book_cafes !== undefined){
         const main = patch.cafe_id !== undefined ? patch.cafe_id as string | null : (await admin.from("profiles").select("cafe_id").eq("id", id).maybeSingle()).data?.cafe_id ?? null;
         patch.book_cafes = await cafeList(body.book_cafes, main);
       }
       if ((patch.role ?? target.role) === "board"){ patch.cafe_id = null; patch.can_book = false; patch.see_all = true; }
-      if (patch.can_book === false || patch.cafe_id === null){ patch.can_move = false; patch.can_cancel = false; patch.can_refund = false; patch.book_cafes = []; }
+      if (patch.can_book === false || patch.cafe_id === null){ patch.can_move = false; patch.can_cancel = false; patch.can_refund = false; patch.can_block = false; patch.book_cafes = []; }
       if ((patch.role ?? target.role) === "board"){ patch.book_cafes = []; patch.can_checkout = false; }
     }
     if (Object.keys(patch).length) {
