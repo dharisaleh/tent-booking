@@ -573,7 +573,7 @@ function render(){
   const when = live ? 'الحين' : 'الساعة ' + hl(H);
   stats.innerHTML = `<div class="stat f"><span>فاضية<br><small>${when}</small></span><b>${cnt.free}</b></div>
     <div class="stat b"><span>محجوزة<br><small>${when}</small></span><b>${cnt.busy + cnt.soon}</b></div>
-    <button class="stat m" id="cashBtn" style="border:0;cursor:pointer;font:inherit;text-align:right"><span>💰 الصندوق<br><small>انقبض ${money(collected)}</small></span><b style="font-size:16px">${money(income)}</b></button>
+    ${!(owner || board) ? '' : `<button class="stat m" id="cashBtn" style="border:0;cursor:pointer;font:inherit;text-align:right"><span>💰 الصندوق<br><small>انقبض ${money(collected)}</small></span><b style="font-size:16px">${money(income)}</b></button>`}
     ${(() => { const tot = total * Math.max(0, C.close - C.open), rest = Math.max(0, tot - rentH), pct = tot ? Math.min(100, rentH / tot * 100) : 0, f = x => Math.round(x * 10) / 10;
       return `<div class="hsum"><div class="hrow"><div><small>⏱️ إجمالي الساعات</small><b>${f(tot)}</b></div><div class="ok"><small>✅ تأجرت</small><b>${f(rentH)}</b></div><div><small>⏳ الباقي</small><b>${f(rest)}</b></div></div>
         <div class="hprog"><i style="width:${pct}%"></i></div><div class="hpct">${Math.round(pct)}% من ساعات اليوم تأجرت</div></div>`; })()}
@@ -1611,6 +1611,7 @@ function bindSeg(){
 
 /* ---------- الصندوق ---------- */
 async function openCash(){
+  if (!(owner || board)) return;   // 💰 الصندوق والمجاميع للمالك وأعضاء مجلس الإدارة بس
   const cafe = cafes.find(c => c.id === selCafe); if (!cafe) return;
   const sum = list => { const o = { cash: 0, knet: 0, due: 0, total: 0, n: list.length };
     list.forEach(b => { o.total += Number(b.price) || 0; if (b.paid) o[b.payMethod === 'knet' ? 'knet' : 'cash'] += b.paidAmount; o.due += due(b); }); return o; };
