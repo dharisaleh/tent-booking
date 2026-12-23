@@ -1737,8 +1737,9 @@ async function loadDash(){
     const mStart = dstr(new Date()).slice(0, 8) + '01', a0 = from < mStart ? from : mStart, b0 = to > dstr(new Date()) ? to : dstr(new Date());
     try { dels = await fetchAll(() => sb.from('booking_log').select('action, actor, cafe_id, date, tent, before, after, at')
       .in('action', ['delete', 'unpaid', 'update']).gte('at', a0 + 'T00:00:00+03:00').lte('at', b0 + 'T23:59:59+03:00').order('at', { ascending: false })); } catch(_){}
+    let all = null; try { all = await q(sb.rpc('alltime_totals')); } catch(_){}
     if (seq !== dashSeq) return;
-    drawDash({ from, to, B: rows.map(normB), logs, dels });
+    drawDash({ from, to, B: rows.map(normB), logs, dels, all });
   } catch(_){ if (seq === dashSeq) drawDash({ error: true }); }
 }
 
@@ -1766,7 +1767,27 @@ function drawDash(data){
   const uq = $('#uq'); if (uq) uq.oninput = () => { const t0 = keepPos(), pos = uq.selectionStart; dashUq = uq.value; drawDash(data); back(t0); const u2 = $('#uq'); if (u2){ u2.focus(); try { u2.setSelectionRange(pos, pos); } catch(_){} } };
 }
 
-function dashBody({ from, to, B, logs, dels }){
+// 📦 الإجمالي من بداية الشغل (ما يتأثر بالفترة المختارة، يتأثر باختيار المقهى)
+function allTimeCard(all, sel){
+  if (!all || !all.length) return '';
+  const ids = new Set(sel.map(c => c.id)), R = all.filter(r => ids.has(r.cafe_id));
+  if (!R.length) return '';
+  const T = R.reduce((a, r) => ({ n: a.n + Number(r.n), rev: a.rev + Number(r.rev), col: a.col + Number(r.collected), hrs: a.hrs + Number(r.hrs) }), { n: 0, rev: 0, col: 0, hrs: 0 });
+  const first = R.map(r => r.first_date).sort()[0], nd = daysBetween(first, dstr(new Date())).length;
+  const fd = d => d.split('-').reverse().join('/'), r3 = x => Math.round(x * 1000) / 1000;
+  const rows = sel.length > 1 ? R.slice().sort((a, b) => Number(b.rev) - Number(a.rev)).map(r => { const c = cafes.find(x => x.id === r.cafe_id);
+    return `<tr><td>${esc(c ? c.name : '')}<br><small style="color:var(--mut)">من ${fd(r.first_date)}</small></td><td class="n">${Number(r.n).toLocaleString('en')}</td><td class="n">${Math.round(Number(r.hrs)).toLocaleString('en')}</td><td class="n">${money(r3(Number(r.rev)))}</td></tr>`; }).join('') : '';
+  return `<div class="card"><h3>📦 الإجمالي من بداية الشغل</h3>
+    <div class="sub">من ${fd(first)} إلى اليوم · ${nd} يوم</div>
+    <div class="kpis">
+      <div class="kpi"><small>⛺ عدد الحجوزات</small><b>${T.n.toLocaleString('en')}</b><i>متوسط ${Math.round(T.n / (nd || 1))} حجز باليوم</i></div>
+      <div class="kpi g"><small>💰 مجموع الإيراد</small><b>${money(r3(T.rev))}</b><i>انقبض ${money(r3(T.col))}</i></div>
+      <div class="kpi y"><small>⏱️ ساعات التأجير</small><b>${Math.round(T.hrs).toLocaleString('en')}</b><i>متوسط الحجز ${Math.round(T.hrs / (T.n || 1) * 10) / 10} ساعة</i></div>
+      <div class="kpi"><small>📅 متوسط الإيراد اليومي</small><b>${money(r3(T.rev / (nd || 1)))}</b><i>${sel.length > 1 ? sel.length + ' مقاهي' : esc(sel[0].name)}</i></div>
+    </div>
+    ${rows ? `<table class="dt"><tr><th>المقهى</th><th>الحجوزات</th><th>الساعات</th><th>الإيراد</th></tr>${rows}</table>` : ''}</div>`;
+}
+function dashBody({ from, to, B, logs, dels, all }){
   const sel = dashCafe === 'all' ? cafes : cafes.filter(c => c.id === dashCafe);
   const ids = new Set(sel.map(c => c.id)), cafeOf = id => cafes.find(c => c.id === id);
   const list = B.filter(b => ids.has(b.cafeId) && b.name);
@@ -1839,7 +1860,7 @@ function dashBody({ from, to, B, logs, dels }){
       + (flags.length > 30 ? `<div class="sub">و ${flags.length - 30} غيرها بالسجل.</div>` : '')
     : '<div class="sub">✅ ما في حذف ولا إلغاء دفع ولا تخفيض أسعار بهالفترة.</div>'}</div>`;
 
-  return kpis + daysReport(list, sel, days, cafeOf) + turnReport(list, sel, cafeOf) + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
+  return allTimeCard(all, sel) + kpis + daysReport(list, sel, days, cafeOf) + turnReport(list, sel, cafeOf) + wasteReport(list, sel, days, cafeOf) + staffReport(list, dels || [], from, to, ids, cafeOf) + flagT + daily + cafesT + empT + hours + tents;
 }
 
 // 🏆 أعلى وأقل الأيام: ترتيب أيام الفترة حسب الإيراد أو الحجوزات أو الإشغال، مع متوسط كل يوم من أيام الأسبوع
